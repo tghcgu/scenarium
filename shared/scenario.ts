@@ -1,0 +1,467 @@
+// =====================================================================
+// シナリオ形式（エディターで作り、サーバーで遊ぶデータ）
+// =====================================================================
+
+export const SCENARIO_FORMAT = 'nazotaku/1';
+
+export type VarValue = boolean | number | string;
+export type Cmp = 'truthy' | 'falsy' | '==' | '!=' | '>' | '>=' | '<' | '<=';
+
+/** 条件。盤面のボタンの表示条件・分岐・台本の @if などで使う */
+export type Condition =
+  | { op: 'var'; var: string; cmp?: Cmp; value?: VarValue; char?: string }
+  | { op: 'has'; item: string; char?: string } // char: 'any'(誰か) | 'actor'(押した人) | キャラID
+  | { op: 'vote'; phase: string; option: string }
+  | { op: 'clicked'; element: string; char?: string }
+  | { op: 'visited'; phase: string }
+  | { op: 'and'; conds: Condition[] }
+  | { op: 'or'; conds: Condition[] }
+  | { op: 'not'; cond: Condition };
+
+/** 処理。ボタンを押した時・フェーズの開始/終了時・選択肢などで実行される */
+export type Action =
+  | { do: 'give'; item: string; to: string } // to: 'actor' | 'public' | キャラID
+  | { do: 'take'; item: string }
+  | { do: 'reveal'; item: string }
+  | { do: 'set'; var: string; value: VarValue; char?: string }
+  | { do: 'add'; var: string; value: number; char?: string } // char: 'actor' | 'all' | キャラID
+  | { do: 'show'; to: string; title?: string; text?: string; image?: string; item?: string }
+  | { do: 'goto'; phase: string }
+  | { do: 'next' }
+  | { do: 'bgm'; asset: string | null }
+  | { do: 'se'; asset: string; to?: string }
+  | { do: 'bg'; asset: string | null }
+  | { do: 'log'; text: string }
+  | { do: 'if'; cond: Condition; then: Action[]; else?: Action[] }
+  | { do: 'timer'; op: 'start' | 'stop' | 'add'; seconds?: number }
+  | { do: 'discord'; voice?: 'keep' | 'main' | 'private'; mute?: 'keep' | 'all' | 'none'; message?: string };
+
+export type ActionType = Action['do'];
+
+export interface Asset {
+  id: string;
+  name: string;
+  kind: 'image' | 'audio';
+  file: string; // シナリオフォルダからの相対パス（assets/xxx.png）
+}
+
+export interface Sprite {
+  name: string; // 表情名（笑顔・怒り など）
+  asset: string;
+}
+
+export interface Character {
+  id: string;
+  name: string;
+  kana?: string;
+  aliases?: string[]; // 台本で使う呼び名（「蒼司」「橘」など）
+  color?: string;
+  portrait?: string; // 立ち絵・アイコンの素材ID
+  sprites?: Sprite[];
+  profile?: string; // 公開プロフィール
+  handout?: string; // HO（本人だけが読める）
+  goals?: string; // 目標（本人だけが読める）
+  playable: boolean; // false = NPC
+}
+
+export type ItemKind = 'info' | 'item' | 'material';
+
+export interface Item {
+  id: string;
+  name: string;
+  kind: ItemKind;
+  text?: string;
+  image?: string;
+  initial?: string; // '' = 誰も持っていない / 'public' = 最初から公開 / キャラID = 最初から所持
+  revealable?: boolean; // 持ち主が全体公開できる（既定 true）
+  transferable?: boolean; // 持ち主が他人に渡せる（既定 true）
+}
+
+export interface Variable {
+  id: string;
+  name: string;
+  type: 'flag' | 'number' | 'text';
+  initial: VarValue;
+  perCharacter?: boolean; // キャラごとに別の値（調査ポイントなど）
+  visible?: boolean; // プレイヤーに見せる
+}
+
+// ---------------------------------------------------------------------
+// 画面（好きな位置に置けるボタン・画像・テキストなど）
+// ---------------------------------------------------------------------
+
+export type ElementType = 'button' | 'image' | 'text' | 'item' | 'panel' | 'character' | 'input';
+
+export interface ElementStyle {
+  bg?: string;
+  fg?: string;
+  size?: number; // 文字サイズ（画面の高さに対する%）
+  radius?: number; // 角の丸み（px相当）
+  opacity?: number; // 0〜1
+  border?: string;
+  align?: 'left' | 'center' | 'right';
+  shadow?: boolean;
+}
+
+export interface ScreenElement {
+  id: string;
+  type: ElementType;
+  name?: string; // エディター上の名前
+  x: number; // 画面に対する%（左上基準）
+  y: number;
+  w: number;
+  h: number;
+  label?: string;
+  sub?: string;
+  asset?: string;
+  item?: string;
+  character?: string;
+  style?: ElementStyle;
+  visibleTo?: string[]; // 空 = 全員 / 'gm' 'spectator' キャラID
+  showIf?: Condition | null;
+  enableIf?: Condition | null;
+  once?: 'none' | 'perChar' | 'global';
+  hideWhenDone?: boolean;
+  cost?: { var: string; amount: number } | null;
+  gives?: string[]; // 調査カードの山（上から順に、まだ誰も持っていない物を1枚渡す）
+  onClick?: Action[]; // 押した時（解答入力なら正解した時）
+  answers?: string[]; // 解答入力の正解（サーバーだけが持つ）
+  onWrong?: Action[]; // 解答入力で不正解の時
+}
+
+export interface Screen {
+  background?: string;
+  elements: ScreenElement[];
+}
+
+// ---------------------------------------------------------------------
+// フェーズ
+// ---------------------------------------------------------------------
+
+export type PhaseKind = 'script' | 'charSelect' | 'handout' | 'board' | 'vote' | 'free';
+export type AdvanceMode = 'gm' | 'ready' | 'timer' | 'auto';
+
+export interface Branch {
+  cond: Condition;
+  phase: string;
+}
+
+export type Next =
+  | { type: 'next' }
+  | { type: 'goto'; phase: string }
+  | { type: 'branch'; branches: Branch[]; else: string }
+  | { type: 'end' };
+
+export interface VoteOption {
+  id: string;
+  label: string;
+}
+
+export interface VoteConfig {
+  question: string;
+  options: 'characters' | VoteOption[];
+  tie: 'gm' | 'random' | 'none';
+  showVoters: boolean;
+}
+
+export interface PhaseDiscord {
+  voice: 'keep' | 'main' | 'private';
+  mute: 'keep' | 'all' | 'none';
+  message?: string;
+}
+
+export interface Phase {
+  id: string;
+  name: string;
+  kind: PhaseKind;
+  body?: string; // 読み合わせ（ADV）なら台本、それ以外は説明文
+  guide?: string; // 進行ガイド（GMだけに見える）
+  timer?: number; // 秒
+  advance: AdvanceMode;
+  narrator?: 'gm' | 'anyone' | 'host'; // 地の文を進められる人
+  bgm?: string | null; // undefined = そのまま / null = 止める
+  isEnding?: boolean;
+  endingName?: string;
+  screen?: Screen;
+  vote?: VoteConfig;
+  next: Next;
+  onEnter?: Action[];
+  onExit?: Action[];
+  discord?: PhaseDiscord;
+}
+
+export interface ScenarioMeta {
+  title: string;
+  shortTitle?: string;
+  hashtag?: string;
+  description?: string;
+  author?: string;
+  playersMin: number;
+  playersMax: number;
+  durationMin?: number;
+  gmMode: 'gm' | 'gmless' | 'both';
+  cover?: string;
+}
+
+export interface ScenarioLook {
+  titleBg?: string;
+  titleBgm?: string;
+  accent?: string;
+  font?: 'gothic' | 'mincho';
+  textWindow?: 'dark' | 'light' | 'glass';
+}
+
+export interface Scenario {
+  format: string;
+  id: string;
+  updatedAt?: number;
+  meta: ScenarioMeta;
+  look: ScenarioLook;
+  assets: Asset[];
+  characters: Character[];
+  items: Item[];
+  variables: Variable[];
+  phases: Phase[];
+}
+
+// =====================================================================
+// 表示名
+// =====================================================================
+
+export const PHASE_KIND_LABEL: Record<PhaseKind, string> = {
+  script: '読み合わせ（ADV）',
+  charSelect: 'キャラ選択',
+  handout: 'HO読み込み',
+  board: '自由盤面（探索）',
+  vote: '投票',
+  free: '自由（議論・待機）',
+};
+
+export const PHASE_KIND_ICON: Record<PhaseKind, string> = {
+  script: '📖',
+  charSelect: '🎭',
+  handout: '📜',
+  board: '🔍',
+  vote: '🗳️',
+  free: '💬',
+};
+
+export const ADVANCE_LABEL: Record<AdvanceMode, string> = {
+  gm: 'GM（進行役）が進める',
+  ready: '全員が「準備完了」で進む',
+  timer: 'タイマー終了で進む',
+  auto: '終わったら自動で進む',
+};
+
+export const ELEMENT_LABEL: Record<ElementType, string> = {
+  button: 'ボタン',
+  image: '画像',
+  text: 'テキスト',
+  item: '情報・アイテム',
+  panel: '透明パネル',
+  character: 'キャラクター',
+  input: '解答入力',
+};
+
+export const ITEM_KIND_LABEL: Record<ItemKind, string> = {
+  info: '情報',
+  item: 'アイテム',
+  material: '資料',
+};
+
+// =====================================================================
+// ユーティリティ
+// =====================================================================
+
+export function newId(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 8);
+  const time = Date.now().toString(36).slice(-3);
+  return `${prefix}_${time}${rand}`;
+}
+
+export function normalizeName(s: string): string {
+  return s.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+}
+
+/** 謎の答え合わせ用：全角半角・ひらがなカタカナ・大文字小文字・空白や記号の違いを無視 */
+export function normalizeAnswer(s: string): string {
+  return String(s ?? '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[ァ-ヶ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60))
+    .replace(/[\s、。・,.!?！？「」『』（）()[\]【】"'`~〜ー\-]/g, '');
+}
+
+/** IDまたは名前で探す */
+export function findRef<T extends { id: string; name: string }>(list: T[], ref: string | undefined | null): T | undefined {
+  if (!ref) return undefined;
+  const byId = list.find((x) => x.id === ref);
+  if (byId) return byId;
+  const n = normalizeName(ref);
+  return list.find((x) => normalizeName(x.name) === n);
+}
+
+/** 素材をID・名前・ファイル名で探す */
+export function findAsset(assets: Asset[], ref: string | undefined | null): Asset | undefined {
+  if (!ref) return undefined;
+  const hit = findRef(assets, ref);
+  if (hit) return hit;
+  const n = normalizeName(ref);
+  return assets.find((a) => {
+    const base = a.file.split('/').pop() ?? a.file;
+    return normalizeName(base) === n || normalizeName(base.replace(/\.[^.]+$/, '')) === n;
+  });
+}
+
+/** 台本でキャラを指す名前の候補（フルネーム・読み・呼び名・姓・名） */
+export function characterNames(c: Character): string[] {
+  const names = new Set<string>();
+  names.add(c.name);
+  if (c.kana) names.add(c.kana);
+  for (const a of c.aliases ?? []) if (a.trim()) names.add(a.trim());
+  const parts = c.name.split(/[\s　・]+/).filter(Boolean);
+  if (parts.length > 1) for (const p of parts) names.add(p);
+  return [...names];
+}
+
+export function findCharacter(chars: Character[], ref: string | undefined | null): Character | undefined {
+  if (!ref) return undefined;
+  const direct = findRef(chars, ref);
+  if (direct) return direct;
+  const n = normalizeName(ref);
+  return chars.find((c) => characterNames(c).some((x) => normalizeName(x) === n));
+}
+
+export function formatSeconds(sec: number): string {
+  const s = Math.max(0, Math.round(sec));
+  const m = Math.floor(s / 60);
+  return `${m}:${String(s % 60).padStart(2, '0')}`;
+}
+
+// =====================================================================
+// 新規作成用のひな形
+// =====================================================================
+
+export function createPhase(kind: PhaseKind, name?: string): Phase {
+  const base: Phase = {
+    id: newId('ph'),
+    name: name ?? PHASE_KIND_LABEL[kind],
+    kind,
+    advance: 'gm',
+    next: { type: 'next' },
+  };
+  switch (kind) {
+    case 'script':
+      return { ...base, advance: 'gm', body: 'ナレーション「ここに台本を書きます」\n\n@選択肢 全員\n* 次へ進む\n@選択肢終わり' };
+    case 'charSelect':
+      return { ...base, advance: 'auto', body: '演じるキャラクターを選んでください。' };
+    case 'handout':
+      return { ...base, advance: 'ready', timer: 300, body: '自分のHO（ハンドアウト）を読み込んでください。読み終わったら「準備完了」を押します。' };
+    case 'board':
+      return { ...base, advance: 'ready', timer: 600, body: '気になる場所を調べましょう。', screen: { elements: [] } };
+    case 'vote':
+      return {
+        ...base,
+        advance: 'auto',
+        vote: { question: '犯人は誰？', options: 'characters', tie: 'gm', showVoters: true },
+      };
+    case 'free':
+      return { ...base, advance: 'ready', timer: 600, body: '自由に話し合ってください。' };
+  }
+}
+
+export function createElement(type: ElementType, x = 40, y = 40): ScreenElement {
+  const el: ScreenElement = { id: newId('el'), type, x, y, w: 20, h: 12 };
+  switch (type) {
+    case 'button':
+      return { ...el, label: 'ボタン', sub: '', style: { bg: '#3b5bdb', fg: '#ffffff', size: 3.6, radius: 10, shadow: true }, once: 'none', onClick: [] };
+    case 'image':
+      return { ...el, w: 24, h: 24 };
+    case 'text':
+      return { ...el, w: 30, h: 10, label: 'テキスト', style: { fg: '#ffffff', size: 3.2, align: 'left' } };
+    case 'item':
+      return { ...el, w: 14, h: 22 };
+    case 'panel':
+      return { ...el, w: 16, h: 16, onClick: [] };
+    case 'character':
+      return { ...el, w: 18, h: 48 };
+    case 'input':
+      return { ...el, w: 30, h: 10, label: '答えを入力', answers: [], once: 'global', onClick: [], onWrong: [], style: { bg: '#1f2937', fg: '#ffffff', size: 3.2, radius: 8 } };
+  }
+}
+
+export type ScenarioTemplate = 'murder' | 'adv' | 'blank';
+
+export function createScenario(id: string, title: string, template: ScenarioTemplate = 'murder'): Scenario {
+  const sc: Scenario = {
+    format: SCENARIO_FORMAT,
+    id,
+    updatedAt: Date.now(),
+    meta: { title, playersMin: 3, playersMax: 4, durationMin: 90, gmMode: 'both', description: '' },
+    look: { accent: '#7c5cff', font: 'gothic', textWindow: 'dark' },
+    assets: [],
+    characters: [],
+    items: [],
+    variables: [],
+    phases: [],
+  };
+  if (template === 'blank') {
+    sc.phases = [createPhase('script', 'はじまり')];
+    return sc;
+  }
+  const point: Variable = { id: newId('v'), name: '調査ポイント', type: 'number', initial: 2, perCharacter: true, visible: true };
+  if (template === 'adv') {
+    sc.meta.playersMin = 1;
+    sc.meta.playersMax = 4;
+    sc.meta.gmMode = 'gmless';
+    sc.phases = [createPhase('charSelect', 'キャラ選択'), createPhase('script', '第1章'), createPhase('script', 'エンディング')];
+    sc.phases[2].isEnding = true;
+    return sc;
+  }
+  sc.variables = [point];
+  const vote = createPhase('vote', '投票');
+  const endA = createPhase('script', 'エンディング：真相');
+  endA.isEnding = true;
+  endA.body = 'ナレーション「真相にたどり着いた……」';
+  const endB = createPhase('script', 'エンディング：迷宮入り');
+  endB.isEnding = true;
+  endB.body = 'ナレーション「真相は闇の中……」';
+  const fin = createPhase('free', '終わり');
+  fin.body = 'お疲れさまでした！感想戦をどうぞ。';
+  fin.advance = 'gm';
+  fin.timer = undefined;
+  fin.next = { type: 'end' };
+  endA.next = { type: 'goto', phase: fin.id };
+  endB.next = { type: 'goto', phase: fin.id };
+  vote.next = { type: 'branch', branches: [], else: endB.id };
+  const board = createPhase('board', '調査');
+  board.onEnter = [{ do: 'set', var: point.id, value: 2, char: 'all' } as Action];
+  sc.phases = [
+    createPhase('charSelect', 'キャラ選択'),
+    { ...createPhase('script', 'オープニング'), body: 'ナレーション「物語が始まる……」' },
+    createPhase('handout', 'HO読み込み'),
+    board,
+    createPhase('free', '議論'),
+    vote,
+    endA,
+    endB,
+    fin,
+  ];
+  return sc;
+}
+
+/** シナリオ一覧用の概要（ネタバレを含まない） */
+export interface ScenarioSummary {
+  id: string;
+  title: string;
+  shortTitle?: string;
+  description?: string;
+  author?: string;
+  playersMin: number;
+  playersMax: number;
+  durationMin?: number;
+  gmMode: 'gm' | 'gmless' | 'both';
+  cover?: string; // 署名付きURL
+  updatedAt?: number;
+  phaseCount: number;
+}

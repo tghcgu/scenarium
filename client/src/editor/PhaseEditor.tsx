@@ -1,0 +1,276 @@
+// フェーズの編集
+import { useState } from 'react';
+import type { AdvanceMode, Phase, PhaseKind, VoteOption } from '../../../shared/scenario';
+import { ADVANCE_LABEL, formatSeconds, newId, PHASE_KIND_ICON, PHASE_KIND_LABEL } from '../../../shared/scenario';
+import { parseDuration } from '../../../shared/script';
+import { cx } from '../lib/util';
+import { RichText } from '../ui/RichText';
+import { ActionsEditor, NextEditor } from './ActionsEditor';
+import { useEd } from './context';
+import { AssetSelect, Field, Select, TextArea, TextInput, Toggle } from './fields';
+import { ScreenEditor } from './ScreenEditor';
+import { ScriptEditor } from './ScriptEditor';
+
+type Tab = 'content' | 'screen' | 'vote' | 'next' | 'actions' | 'discord' | 'guide';
+
+function TimerInput({ value, onChange }: { value?: number; onChange: (v: number | undefined) => void }) {
+  const [text, setText] = useState(value ? formatSeconds(value) : '');
+  return (
+    <input
+      className="input"
+      value={text}
+      placeholder="なし（例 5:00 / 10分）"
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => {
+        if (!text.trim()) return onChange(undefined);
+        const s = parseDuration(text);
+        if (s != null) {
+          onChange(s || undefined);
+          setText(s ? formatSeconds(s) : '');
+        } else setText(value ? formatSeconds(value) : '');
+      }}
+    />
+  );
+}
+
+function BodyEditor({ phase, upd }: { phase: Phase; upd: (fn: (p: Phase) => void, key?: string) => void }) {
+  const ed = useEd();
+  const [preview, setPreview] = useState(false);
+  const help: Record<Exclude<PhaseKind, 'script'>, string> = {
+    charSelect: 'キャラクター選択の画面に表示される説明',
+    handout: 'HO読み込み画面の上に表示される説明（HOの本文はキャラクター設定で書きます）',
+    board: '盤面の下に小さく表示される説明',
+    vote: '（投票フェーズでは使いません）',
+    free: '議論・待機の画面に表示される文章（ルール説明など）',
+  };
+  return (
+    <div>
+      <div className="row mb">
+        <span className="small muted">{phase.kind !== 'script' && help[phase.kind]}</span>
+        <span className="spacer" />
+        <Toggle checked={preview} onChange={setPreview} label={<span className="small">プレビュー</span>} />
+      </div>
+      {preview ? (
+        <div className="doc-box">
+          <RichText text={phase.body} resolve={(r) => ed.assetUrl(r)} />
+        </div>
+      ) : (
+        <TextArea rows={10} value={phase.body} onChange={(v) => upd((p) => (p.body = v), 'body')} placeholder="**太字** [赤]赤字[/赤] ｜漢字《かんじ》 ![](素材名) などが使えます" />
+      )}
+    </div>
+  );
+}
+
+export function PhaseEditor({ phaseId }: { phaseId: string }) {
+  const ed = useEd();
+  const idx = ed.sc.phases.findIndex((p) => p.id === phaseId);
+  const phase = ed.sc.phases[idx];
+  const [tab, setTab] = useState<Tab>('content');
+  if (!phase) return <div className="ed-page empty">フェーズが見つかりません</div>;
+
+  const upd = (fn: (p: Phase) => void, key?: string) => ed.update((d) => fn(d.phases[idx]), key ? { coalesce: `phase.${phase.id}.${key}` } : undefined);
+
+  const tabs: [Tab, string][] = [
+    ['content', phase.kind === 'script' ? '📖 台本' : '📝 本文'],
+    ['screen', `🖼 画面${phase.screen?.elements.length ? `（${phase.screen.elements.length}）` : ''}`],
+  ];
+  if (phase.kind === 'vote') tabs.push(['vote', '🗳️ 投票']);
+  tabs.push(['next', '➡ 次へ・分岐'], ['actions', '⚙ 処理'], ['discord', '🎧 Discord'], ['guide', '🧭 進行ガイド']);
+
+  const voteOpts = phase.vote?.options;
+
+  return (
+    <div className={cx('ed-page', (tab === 'screen' || tab === 'content') && 'ed-page-wide')}>
+      <div className="phase-head">
+        <span className="ed-h1" style={{ margin: 0 }}>
+          {PHASE_KIND_ICON[phase.kind]} {idx + 1}.
+        </span>
+        <input className="input" style={{ maxWidth: 320, fontWeight: 800, fontSize: 16 }} value={phase.name} onChange={(e) => upd((p) => (p.name = e.target.value), 'name')} />
+        <span className="spacer" />
+        <button className="btn btn-sm btn-primary" onClick={() => ed.test(phase.id)}>
+          ▶ このフェーズからテスト
+        </button>
+      </div>
+
+      <div className="grid3">
+        <Field label="種類">
+          <Select
+            value={phase.kind}
+            onChange={(kind) =>
+              upd((p) => {
+                p.kind = kind;
+                if (kind === 'vote' && !p.vote) p.vote = { question: '犯人は誰？', options: 'characters', tie: 'gm', showVoters: true };
+                if (kind === 'board') p.screen ??= { elements: [] };
+              })
+            }
+            options={(Object.keys(PHASE_KIND_LABEL) as PhaseKind[]).map((k) => [k, `${PHASE_KIND_ICON[k]} ${PHASE_KIND_LABEL[k]}`])}
+          />
+        </Field>
+        <Field label="進め方" help={phase.advance === 'gm' ? 'GMレスの卓では「全員の準備完了」になります' : undefined}>
+          <Select value={phase.advance} onChange={(v: AdvanceMode) => upd((p) => (p.advance = v))} options={(Object.keys(ADVANCE_LABEL) as AdvanceMode[]).map((k) => [k, ADVANCE_LABEL[k]])} />
+        </Field>
+        <Field label="タイマー（始まったら自動で開始）">
+          <TimerInput key={phase.id} value={phase.timer} onChange={(v) => upd((p) => (p.timer = v))} />
+        </Field>
+      </div>
+      <div className="grid3">
+        <Field label="BGM（このフェーズに入った時）">
+          <select
+            className="select"
+            value={phase.bgm === undefined ? '__keep' : phase.bgm === null ? '__stop' : phase.bgm}
+            onChange={(e) => upd((p) => (p.bgm = e.target.value === '__keep' ? undefined : e.target.value === '__stop' ? null : e.target.value))}
+          >
+            <option value="__keep">そのまま</option>
+            <option value="__stop">止める</option>
+            {ed.sc.assets
+              .filter((a) => a.kind === 'audio')
+              .map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+          </select>
+        </Field>
+        {phase.kind === 'script' ? (
+          <Field label="地の文・NPCのセリフを進める人">
+            <Select
+              value={phase.narrator ?? 'gm'}
+              onChange={(v) => upd((p) => (p.narrator = v))}
+              options={[
+                ['gm', 'GM（GMレスなら誰でも）'],
+                ['anyone', '誰でも'],
+                ['host', '進行役（ホスト）'],
+              ]}
+            />
+          </Field>
+        ) : (
+          <div />
+        )}
+        <Field label="エンディング">
+          <Toggle checked={phase.isEnding} onChange={(v) => upd((p) => (p.isEnding = v || undefined))} label="このフェーズはエンディング" />
+          {phase.isEnding && (
+            <TextInput value={phase.endingName} onChange={(v) => upd((p) => (p.endingName = v || undefined), 'endingName')} placeholder="エンドカードに出す名前（例：真相）" />
+          )}
+        </Field>
+      </div>
+
+      <div className="tabs phase-tabs">
+        {tabs.map(([id, label]) => (
+          <button key={id} className={cx('tab', tab === id && 'tab-active')} onClick={() => setTab(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'content' && (phase.kind === 'script' ? <ScriptEditor phase={phase} phaseIndex={idx} /> : <BodyEditor phase={phase} upd={upd} />)}
+      {tab === 'screen' && <ScreenEditor phase={phase} phaseIndex={idx} />}
+      {tab === 'vote' && phase.vote && (
+        <div style={{ maxWidth: 640 }}>
+          <Field label="質問">
+            <TextInput value={phase.vote.question} onChange={(v) => upd((p) => (p.vote!.question = v), 'vq')} />
+          </Field>
+          <Field label="選択肢">
+            <Select
+              value={voteOpts === 'characters' ? 'characters' : 'custom'}
+              onChange={(v) => upd((p) => (p.vote!.options = v === 'characters' ? 'characters' : [{ id: newId('o'), label: '選択肢1' }]))}
+              options={[
+                ['characters', 'プレイヤーキャラクター全員'],
+                ['custom', '自由に作る'],
+              ]}
+            />
+          </Field>
+          {Array.isArray(voteOpts) && (
+            <div className="act-list mb">
+              {voteOpts.map((o: VoteOption, i) => (
+                <div key={o.id} className="row row-nowrap">
+                  <input
+                    className="input grow"
+                    value={o.label}
+                    onChange={(e) => upd((p) => ((p.vote!.options as VoteOption[])[i].label = e.target.value), `vo.${o.id}`)}
+                  />
+                  <button className="icon-btn" onClick={() => upd((p) => (p.vote!.options = (p.vote!.options as VoteOption[]).filter((_, j) => j !== i)))}>
+                    ✕
+                  </button>
+                </div>
+              ))}
+              <button className="btn btn-sm" onClick={() => upd((p) => (p.vote!.options as VoteOption[]).push({ id: newId('o'), label: `選択肢${voteOpts.length + 1}` }))}>
+                ＋ 選択肢を追加
+              </button>
+            </div>
+          )}
+          <Field label="同票の時">
+            <Select
+              value={phase.vote.tie}
+              onChange={(v) => upd((p) => (p.vote!.tie = v))}
+              options={[
+                ['gm', 'GMが決める（GMレスならランダム）'],
+                ['random', 'ランダムで決める'],
+                ['none', '決めない（分岐の「どれにも当てはまらない」へ）'],
+              ]}
+            />
+          </Field>
+          <Toggle checked={phase.vote.showVoters} onChange={(v) => upd((p) => (p.vote!.showVoters = v))} label="結果で誰が誰に投票したかを見せる" />
+          <div className="notice mt small">投票の結果で分岐するには「次へ・分岐」タブで「条件で分岐する」→「投票の結果」を使います。</div>
+        </div>
+      )}
+      {tab === 'next' && (
+        <div style={{ maxWidth: 640 }}>
+          <div className="ed-lead">このフェーズが終わった後、どこへ進むか。</div>
+          <NextEditor value={phase.next} onChange={(n) => upd((p) => (p.next = n))} />
+        </div>
+      )}
+      {tab === 'actions' && (
+        <div style={{ maxWidth: 720 }}>
+          <div className="side-h">フェーズが始まった時の処理</div>
+          <ActionsEditor value={phase.onEnter} onChange={(v) => upd((p) => (p.onEnter = v))} emptyText="例：調査ポイントを配る（変数を変える → 調査ポイント = 3 → 全員）、アイテムを配る" />
+          <div className="side-h mt">フェーズが終わる時の処理</div>
+          <ActionsEditor value={phase.onExit} onChange={(v) => upd((p) => (p.onExit = v))} />
+        </div>
+      )}
+      {tab === 'discord' && (
+        <div style={{ maxWidth: 640 }}>
+          <div className="ed-lead">Discordから作られた卓で、このフェーズに入った時に自動で行う操作です。</div>
+          <Field label="ボイスチャンネル">
+            <Select
+              value={phase.discord?.voice ?? 'keep'}
+              onChange={(v) => upd((p) => (p.discord = { voice: v, mute: p.discord?.mute ?? 'keep', message: p.discord?.message }))}
+              options={[
+                ['keep', 'そのまま'],
+                ['main', '全員を全体ボイスに集める'],
+                ['private', '全員をキャラ別の個室ボイスに移動'],
+              ]}
+            />
+          </Field>
+          <Field label="ミュート">
+            <Select
+              value={phase.discord?.mute ?? 'keep'}
+              onChange={(v) => upd((p) => (p.discord = { voice: p.discord?.voice ?? 'keep', mute: v, message: p.discord?.message }))}
+              options={[
+                ['keep', 'そのまま'],
+                ['all', 'プレイヤー全員をミュート'],
+                ['none', 'ミュートを解除'],
+              ]}
+            />
+          </Field>
+          <Field label="進行チャンネルに投稿するメッセージ（任意）">
+            <TextArea
+              rows={3}
+              value={phase.discord?.message}
+              onChange={(v) => upd((p) => (p.discord = { voice: p.discord?.voice ?? 'keep', mute: p.discord?.mute ?? 'keep', message: v || undefined }), 'dmsg')}
+            />
+          </Field>
+        </div>
+      )}
+      {tab === 'guide' && (
+        <div style={{ maxWidth: 720 }}>
+          <div className="ed-lead">GM（進行役）だけに見える、このフェーズの進め方のメモです。</div>
+          <TextArea rows={10} value={phase.guide} onChange={(v) => upd((p) => (p.guide = v || undefined), 'guide')} placeholder="例：全員がHOを読み終えたら次へ。〇〇の質問には△△と答える。" />
+        </div>
+      )}
+      <hr />
+      <div className="row">
+        <span className="small faint">背景・素材は「素材」から追加できます。</span>
+      </div>
+    </div>
+  );
+}

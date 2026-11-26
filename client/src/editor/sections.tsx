@@ -1,0 +1,482 @@
+// 基本設定・キャラクター・情報アイテム・素材・変数
+import { useState } from 'react';
+import type { Character, Item, ItemKind, Variable } from '../../../shared/scenario';
+import { ITEM_KIND_LABEL, newId } from '../../../shared/scenario';
+import { api } from '../lib/api';
+import { copyText, cx } from '../lib/util';
+import { RichText } from '../ui/RichText';
+import { toast } from '../ui/Toasts';
+import { useEd } from './context';
+import { AssetSelect, CharSelect, ColorInput, Field, NumInput, Select, TextArea, TextInput, Toggle } from './fields';
+
+function DocArea({ label, value, onChange, rows = 8, help }: { label: string; value?: string; onChange: (v: string) => void; rows?: number; help?: string }) {
+  const ed = useEd();
+  const [preview, setPreview] = useState(false);
+  return (
+    <div className="field">
+      <div className="row">
+        <span className="field-label">{label}</span>
+        <span className="spacer" />
+        <Toggle checked={preview} onChange={setPreview} label={<span className="small">プレビュー</span>} />
+      </div>
+      {preview ? (
+        <div className="doc-box" style={{ minHeight: 60 }}>
+          <RichText text={value || '（空）'} resolve={(r) => ed.assetUrl(r)} />
+        </div>
+      ) : (
+        <TextArea rows={rows} value={value} onChange={onChange} />
+      )}
+      {help && <div className="field-help">{help}</div>}
+    </div>
+  );
+}
+
+const MARKUP_HELP = '## 見出し、- 箇条書き、**太字**、[赤]赤字[/赤]、｜漢字《かんじ》、![](素材名) が使えます';
+
+// ---------------------------------------------------------------- 基本設定
+export function MetaEditor() {
+  const ed = useEd();
+  const { meta, look } = ed.sc;
+  const m = (fn: (d: typeof meta) => void, key?: string) => ed.update((d) => fn(d.meta), key ? { coalesce: `meta.${key}` } : undefined);
+  const l = (fn: (d: typeof look) => void, key?: string) => ed.update((d) => fn(d.look), key ? { coalesce: `look.${key}` } : undefined);
+  return (
+    <div className="ed-page">
+      <div className="ed-h1">⚙ シナリオの設定</div>
+      <div className="ed-lead">シナリオの名前や人数、タイトル画面の見た目を決めます。</div>
+      <div className="card mb">
+        <div className="grid3">
+          <Field label="シナリオ名" className="grow">
+            <TextInput value={meta.title} onChange={(v) => m((d) => (d.title = v), 'title')} />
+          </Field>
+          <Field label="略称" help="エンドカードのファイル名などに使います">
+            <TextInput value={meta.shortTitle} onChange={(v) => m((d) => (d.shortTitle = v || undefined), 'short')} />
+          </Field>
+          <Field label="ハッシュタグ" help="エンドカードに表示されます">
+            <TextInput value={meta.hashtag} onChange={(v) => m((d) => (d.hashtag = v || undefined), 'hash')} placeholder="#マダミス" />
+          </Field>
+        </div>
+        <DocArea label="あらすじ・紹介文（ネタバレなし）" rows={4} value={meta.description} onChange={(v) => m((d) => (d.description = v || undefined), 'desc')} />
+        <div className="grid3">
+          <Field label="作者">
+            <TextInput value={meta.author} onChange={(v) => m((d) => (d.author = v || undefined), 'author')} />
+          </Field>
+          <Field label="プレイ人数">
+            <span className="row row-nowrap">
+              <NumInput value={meta.playersMin} min={1} max={50} onChange={(v) => m((d) => (d.playersMin = Math.max(1, Math.round(v))), 'pmin')} />〜
+              <NumInput value={meta.playersMax} min={1} max={50} onChange={(v) => m((d) => (d.playersMax = Math.max(1, Math.round(v))), 'pmax')} />人
+            </span>
+          </Field>
+          <Field label="目安の時間（分）">
+            <NumInput value={meta.durationMin} min={0} onChange={(v) => m((d) => (d.durationMin = v || undefined), 'dur')} />
+          </Field>
+        </div>
+        <Field label="GM">
+          <Select
+            value={meta.gmMode}
+            onChange={(v) => m((d) => (d.gmMode = v))}
+            options={[
+              ['both', 'GMあり・GMレス どちらでも遊べる'],
+              ['gm', 'GMが必要'],
+              ['gmless', 'GMレス向け'],
+            ]}
+          />
+        </Field>
+      </div>
+      <div className="card">
+        <div className="side-h">見た目と音</div>
+        <div className="grid2">
+          <Field label="タイトル画面の背景" help="ロビー（開始前）とエンドカードの背景">
+            <AssetSelect kind="image" value={look.titleBg} onChange={(v) => l((d) => (d.titleBg = v))} />
+          </Field>
+          <Field label="一覧に出す表紙画像" help="空ならタイトル画面の背景">
+            <AssetSelect kind="image" value={meta.cover} onChange={(v) => m((d) => (d.cover = v))} />
+          </Field>
+          <Field label="タイトル画面のBGM">
+            <AssetSelect kind="audio" value={look.titleBgm} onChange={(v) => l((d) => (d.titleBgm = v))} />
+          </Field>
+          <Field label="テーマ色">
+            <ColorInput value={look.accent} onChange={(v) => l((d) => (d.accent = v), 'accent')} />
+          </Field>
+          <Field label="文字">
+            <Select value={look.font ?? 'gothic'} onChange={(v) => l((d) => (d.font = v))} options={[['gothic', 'ゴシック'], ['mincho', '明朝']]} />
+          </Field>
+          <Field label="テキストウィンドウ">
+            <Select
+              value={look.textWindow ?? 'dark'}
+              onChange={(v) => l((d) => (d.textWindow = v))}
+              options={[
+                ['dark', '暗い'],
+                ['light', '明るい'],
+                ['glass', 'すりガラス'],
+              ]}
+            />
+          </Field>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- キャラクター
+export function CharactersEditor() {
+  const ed = useEd();
+  const chars = ed.sc.characters;
+  const [selId, setSelId] = useState<string | undefined>(chars[0]?.id);
+  const idx = chars.findIndex((c) => c.id === selId);
+  const c = chars[idx];
+  const u = (fn: (d: Character) => void, key?: string) => ed.update((d) => fn(d.characters[idx]), key ? { coalesce: `char.${c?.id}.${key}` } : undefined);
+  const add = () => {
+    const nc: Character = { id: newId('c'), name: `キャラクター${chars.length + 1}`, playable: true, color: '#9ec5fe' };
+    ed.update((d) => d.characters.push(nc));
+    setSelId(nc.id);
+  };
+  return (
+    <div className="ed-page">
+      <div className="ed-h1">🎭 キャラクター</div>
+      <div className="ed-lead">プレイヤーが演じるキャラ（PC）と、登場人物（NPC）。HOと目標は、そのキャラを担当する人だけが読めます。</div>
+      <div className="ed-split">
+        <div className="list-panel">
+          {chars.map((x) => (
+            <button key={x.id} className={cx('list-item', x.id === selId && 'active')} onClick={() => setSelId(x.id)}>
+              <span className="list-swatch" style={{ background: x.color ?? '#888' }} />
+              <span className="grow ellipsis">{x.name}</span>
+              {!x.playable && <span className="badge">NPC</span>}
+            </button>
+          ))}
+          <button className="btn btn-sm btn-block mt" onClick={add}>
+            ＋ キャラクターを追加
+          </button>
+        </div>
+        {!c ? (
+          <div className="empty">左の「＋」から追加してください</div>
+        ) : (
+          <div className="card">
+            <div className="grid3">
+              <Field label="名前">
+                <TextInput value={c.name} onChange={(v) => u((d) => (d.name = v), 'name')} />
+              </Field>
+              <Field label="よみがな">
+                <TextInput value={c.kana} onChange={(v) => u((d) => (d.kana = v || undefined), 'kana')} />
+              </Field>
+              <Field label="台本での呼び名（カンマ区切り）" help="姓・名は自動で使えます">
+                <TextInput value={(c.aliases ?? []).join(', ')} onChange={(v) => u((d) => (d.aliases = v.split(/[,、，]/).map((s) => s.trim()).filter(Boolean)), 'alias')} />
+              </Field>
+            </div>
+            <div className="grid3">
+              <Field label="立ち絵・アイコン">
+                <AssetSelect kind="image" value={c.portrait} onChange={(v) => u((d) => (d.portrait = v))} />
+              </Field>
+              <Field label="名前の色">
+                <ColorInput value={c.color} onChange={(v) => u((d) => (d.color = v), 'color')} />
+              </Field>
+              <Field label="種類">
+                <Toggle checked={c.playable} onChange={(v) => u((d) => (d.playable = v))} label="プレイヤーが演じる（PC）" />
+              </Field>
+            </div>
+            <Field label="表情差分（台本の「@立ち絵 名前 表情」で使います）">
+              <div className="act-list">
+                {(c.sprites ?? []).map((sp, i) => (
+                  <div key={i} className="row row-nowrap">
+                    <input className="input" style={{ width: 120 }} value={sp.name} placeholder="笑顔" onChange={(e) => u((d) => (d.sprites![i].name = e.target.value), `sp${i}`)} />
+                    <AssetSelect className="grow" kind="image" value={sp.asset} onChange={(v) => u((d) => (d.sprites![i].asset = v ?? ''))} />
+                    <button className="icon-btn" onClick={() => u((d) => (d.sprites = d.sprites!.filter((_, j) => j !== i)))}>
+                      ✕
+                    </button>
+                  </div>
+                ))}
+                <button className="btn btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => u((d) => (d.sprites = [...(d.sprites ?? []), { name: '', asset: '' }]))}>
+                  ＋ 表情を追加
+                </button>
+              </div>
+            </Field>
+            <DocArea label="公開プロフィール（全員が読めます）" rows={3} value={c.profile} onChange={(v) => u((d) => (d.profile = v || undefined), 'profile')} />
+            {c.playable && (
+              <>
+                <DocArea label="HO（ハンドアウト）― 本人だけが読めます" rows={14} value={c.handout} onChange={(v) => u((d) => (d.handout = v || undefined), 'ho')} help={MARKUP_HELP} />
+                <DocArea label="目標 ― 本人だけが読めます" rows={4} value={c.goals} onChange={(v) => u((d) => (d.goals = v || undefined), 'goals')} />
+              </>
+            )}
+            <hr />
+            <button
+              className="btn btn-sm btn-danger"
+              onClick={() => {
+                if (!confirm(`「${c.name}」を削除しますか？`)) return;
+                ed.update((d) => d.characters.splice(idx, 1));
+                setSelId(chars[idx === 0 ? 1 : idx - 1]?.id);
+              }}
+            >
+              このキャラクターを削除
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- 情報・アイテム
+export function ItemsEditor() {
+  const ed = useEd();
+  const items = ed.sc.items;
+  const [selId, setSelId] = useState<string | undefined>(items[0]?.id);
+  const [filter, setFilter] = useState<'all' | ItemKind>('all');
+  const idx = items.findIndex((i) => i.id === selId);
+  const it = items[idx];
+  const u = (fn: (d: Item) => void, key?: string) => ed.update((d) => fn(d.items[idx]), key ? { coalesce: `item.${it?.id}.${key}` } : undefined);
+  const add = (kind: ItemKind) => {
+    const ni: Item = { id: newId('i'), name: `新しい${ITEM_KIND_LABEL[kind]}`, kind, text: '' };
+    ed.update((d) => d.items.push(ni));
+    setSelId(ni.id);
+  };
+  const usedIn = (id: string) =>
+    ed.sc.phases.filter((p) => (p.screen?.elements ?? []).some((e) => e.gives?.includes(id) || e.item === id) || (p.body ?? '').includes(ed.sc.items.find((x) => x.id === id)?.name ?? '\u0000')).map((p) => p.name);
+  return (
+    <div className="ed-page">
+      <div className="ed-h1">📦 情報・アイテム</div>
+      <div className="ed-lead">調査で見つかる手がかり、アイテム、配る資料。画面のボタンや台本の @配布 で渡します。</div>
+      <div className="ed-split">
+        <div className="list-panel">
+          <select className="select select-sm mb" value={filter} onChange={(e) => setFilter(e.target.value as 'all' | ItemKind)}>
+            <option value="all">すべて（{items.length}）</option>
+            {(Object.keys(ITEM_KIND_LABEL) as ItemKind[]).map((k) => (
+              <option key={k} value={k}>
+                {ITEM_KIND_LABEL[k]}（{items.filter((i) => i.kind === k).length}）
+              </option>
+            ))}
+          </select>
+          {items
+            .filter((x) => filter === 'all' || x.kind === filter)
+            .map((x) => (
+              <button key={x.id} className={cx('list-item', x.id === selId && 'active')} onClick={() => setSelId(x.id)}>
+                <span className="grow ellipsis">{x.name}</span>
+                <span className="badge">{ITEM_KIND_LABEL[x.kind]}</span>
+              </button>
+            ))}
+          <div className="row mt">
+            {(Object.keys(ITEM_KIND_LABEL) as ItemKind[]).map((k) => (
+              <button key={k} className="btn btn-sm" onClick={() => add(k)}>
+                ＋{ITEM_KIND_LABEL[k]}
+              </button>
+            ))}
+          </div>
+        </div>
+        {!it ? (
+          <div className="empty">左の「＋」から追加してください</div>
+        ) : (
+          <div className="card">
+            <div className="grid3">
+              <Field label="名前">
+                <TextInput value={it.name} onChange={(v) => u((d) => (d.name = v), 'name')} />
+              </Field>
+              <Field label="種類">
+                <Select value={it.kind} onChange={(v) => u((d) => (d.kind = v))} options={(Object.keys(ITEM_KIND_LABEL) as ItemKind[]).map((k) => [k, ITEM_KIND_LABEL[k]])} />
+              </Field>
+              <Field label="最初の持ち主">
+                <CharSelect
+                  value={it.initial ?? ''}
+                  onChange={(v) => u((d) => (d.initial = v || undefined))}
+                  extra={[
+                    ['', '誰も持っていない'],
+                    ['public', '最初から全員に公開'],
+                  ]}
+                  playableOnly
+                />
+              </Field>
+            </div>
+            <Field label="画像">
+              <AssetSelect kind="image" value={it.image} onChange={(v) => u((d) => (d.image = v))} />
+            </Field>
+            <DocArea label="本文" rows={8} value={it.text} onChange={(v) => u((d) => (d.text = v), 'text')} help={MARKUP_HELP} />
+            <div className="row">
+              <Toggle checked={it.revealable !== false} onChange={(v) => u((d) => (d.revealable = v ? undefined : false))} label="持ち主が全体に公開できる" />
+              <Toggle checked={it.transferable !== false} onChange={(v) => u((d) => (d.transferable = v ? undefined : false))} label="持ち主が他の人に渡せる" />
+            </div>
+            <div className="small faint mt">使っている場所：{usedIn(it.id).join('、') || 'なし'}</div>
+            <hr />
+            <button
+              className="btn btn-sm btn-danger"
+              onClick={() => {
+                if (!confirm(`「${it.name}」を削除しますか？`)) return;
+                ed.update((d) => d.items.splice(idx, 1));
+                setSelId(items[idx === 0 ? 1 : idx - 1]?.id);
+              }}
+            >
+              削除
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- 素材
+export function AssetsEditor() {
+  const ed = useEd();
+  const [over, setOver] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const assets = ed.sc.assets;
+  const doUpload = async (files: FileList | File[]) => {
+    setBusy(true);
+    const added = await ed.upload(files);
+    setBusy(false);
+    if (added.length) toast(`${added.length}件アップロードしました`, 'success');
+  };
+  return (
+    <div className="ed-page">
+      <div className="ed-h1">🖼 素材</div>
+      <div className="ed-lead">背景・立ち絵・アイテム画像・BGM・効果音。名前は台本（@背景 名前）から呼び出すときに使います。</div>
+      <label
+        className={cx('dropzone', over && 'over')}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setOver(false);
+          if (e.dataTransfer.files.length) void doUpload(e.dataTransfer.files);
+        }}
+        style={{ display: 'block', cursor: 'pointer' }}
+      >
+        {busy ? 'アップロード中…' : 'ここにファイルをドロップ、またはクリックして選択（画像：png/jpg/gif/webp/svg　音声：mp3/ogg/wav/m4a）'}
+        <input
+          type="file"
+          multiple
+          hidden
+          accept="image/*,audio/*"
+          onChange={(e) => {
+            if (e.target.files?.length) void doUpload(e.target.files);
+            e.target.value = '';
+          }}
+        />
+      </label>
+      {assets.length === 0 ? (
+        <div className="empty">まだ素材がありません</div>
+      ) : (
+        <div className="asset-grid">
+          {assets.map((a, i) => (
+            <div key={a.id} className="asset-card">
+              <div className="asset-thumb">{a.kind === 'image' ? <img src={ed.assetUrl(a.id)} alt="" /> : <span style={{ fontSize: 32 }}>🎵</span>}</div>
+              <div className="asset-body">
+                <input className="input input-sm" value={a.name} onChange={(e) => ed.update((d) => (d.assets[i].name = e.target.value), { coalesce: `asset.${a.id}` })} />
+                {a.kind === 'audio' && <audio src={ed.assetUrl(a.id)} controls style={{ width: '100%', height: 30 }} />}
+                <div className="row">
+                  <button className="btn btn-sm" onClick={async () => (await copyText(a.kind === 'image' ? `@背景 ${a.name}` : `@BGM ${a.name}`)) && toast('台本用の記法をコピーしました')}>
+                    記法をコピー
+                  </button>
+                  <span className="spacer" />
+                  <button
+                    className="icon-btn"
+                    title="削除"
+                    onClick={async () => {
+                      if (!confirm(`素材「${a.name}」を削除しますか？（使っている場所では表示されなくなります）`)) return;
+                      try {
+                        await api('DELETE', `/api/scenarios/${ed.sc.id}/assets/${a.id}`);
+                        ed.update((d) => (d.assets = d.assets.filter((x) => x.id !== a.id)));
+                      } catch (e) {
+                        toast((e as Error).message, 'error');
+                      }
+                    }}
+                  >
+                    🗑
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- 変数
+export function VariablesEditor() {
+  const ed = useEd();
+  const vars = ed.sc.variables;
+  const u = (i: number, fn: (v: Variable) => void, key?: string) => ed.update((d) => fn(d.variables[i]), key ? { coalesce: `var.${vars[i].id}.${key}` } : undefined);
+  return (
+    <div className="ed-page">
+      <div className="ed-h1">🔢 変数・フラグ</div>
+      <div className="ed-lead">
+        ゲーム中に変わる値。フラグ（オン/オフ）、数（調査ポイントなど）、文字。「キャラごと」にすると一人ひとり別の値を持ちます。台本では <code>{'{変数名}'}</code> で値を表示、<code>@もし 変数名 &gt;= 2</code> で分岐できます。
+      </div>
+      <div className="card">
+        <table className="var-table">
+          <thead>
+            <tr>
+              <th>名前</th>
+              <th>種類</th>
+              <th>最初の値</th>
+              <th>キャラごと</th>
+              <th>プレイヤーに見せる</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {vars.map((v, i) => (
+              <tr key={v.id}>
+                <td>
+                  <input className="input input-sm" value={v.name} onChange={(e) => u(i, (x) => (x.name = e.target.value), 'name')} />
+                </td>
+                <td>
+                  <Select
+                    className="select-sm"
+                    value={v.type}
+                    onChange={(t) =>
+                      u(i, (x) => {
+                        x.type = t;
+                        x.initial = t === 'flag' ? false : t === 'number' ? 0 : '';
+                      })
+                    }
+                    options={[
+                      ['flag', 'フラグ'],
+                      ['number', '数'],
+                      ['text', '文字'],
+                    ]}
+                  />
+                </td>
+                <td>
+                  {v.type === 'flag' ? (
+                    <input type="checkbox" checked={!!v.initial} onChange={(e) => u(i, (x) => (x.initial = e.target.checked))} />
+                  ) : v.type === 'number' ? (
+                    <input className="input input-sm" type="number" style={{ width: 90 }} value={Number(v.initial)} onChange={(e) => u(i, (x) => (x.initial = Number(e.target.value)), 'init')} />
+                  ) : (
+                    <input className="input input-sm" value={String(v.initial)} onChange={(e) => u(i, (x) => (x.initial = e.target.value), 'init')} />
+                  )}
+                </td>
+                <td>
+                  <input type="checkbox" checked={!!v.perCharacter} onChange={(e) => u(i, (x) => (x.perCharacter = e.target.checked || undefined))} />
+                </td>
+                <td>
+                  <input type="checkbox" checked={!!v.visible} onChange={(e) => u(i, (x) => (x.visible = e.target.checked || undefined))} />
+                </td>
+                <td>
+                  <button className="icon-btn" title="削除" onClick={() => confirm(`変数「${v.name}」を削除しますか？`) && ed.update((d) => d.variables.splice(i, 1))}>
+                    ✕
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="row mt">
+          <button className="btn btn-sm" onClick={() => ed.update((d) => d.variables.push({ id: newId('v'), name: `フラグ${vars.length + 1}`, type: 'flag', initial: false }))}>
+            ＋ フラグ
+          </button>
+          <button className="btn btn-sm" onClick={() => ed.update((d) => d.variables.push({ id: newId('v'), name: `数${vars.length + 1}`, type: 'number', initial: 0 }))}>
+            ＋ 数
+          </button>
+          <button
+            className="btn btn-sm"
+            onClick={() => ed.update((d) => d.variables.push({ id: newId('v'), name: '調査ポイント', type: 'number', initial: 2, perCharacter: true, visible: true }))}
+          >
+            ＋ 調査ポイント（キャラごと）
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

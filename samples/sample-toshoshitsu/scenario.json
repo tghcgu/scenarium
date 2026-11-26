@@ -1,0 +1,363 @@
+{
+  "format": "nazotaku/1",
+  "id": "sample-toshoshitsu",
+  "updatedAt": 1795694122445,
+  "meta": {
+    "title": "放課後の図書室からの脱出",
+    "shortTitle": "図書室脱出",
+    "hashtag": "#謎卓サンプル",
+    "description": "図書委員の仕事を終えて帰ろうとしたら、図書室に閉じ込められてしまった！　最終下校まであと15分。みんなで協力して、扉の暗証番号を見つけ出そう。\n（1〜4人・約15分・協力型の脱出ゲームのサンプル）",
+    "author": "謎卓サンプル",
+    "playersMin": 1,
+    "playersMax": 4,
+    "durationMin": 15,
+    "gmMode": "gmless",
+    "cover": "as_lib"
+  },
+  "look": {
+    "titleBg": "as_lib",
+    "accent": "#0ca678",
+    "font": "gothic",
+    "textWindow": "glass"
+  },
+  "assets": [
+    {
+      "id": "as_lib",
+      "name": "図書室",
+      "kind": "image",
+      "file": "assets/library.svg"
+    },
+    {
+      "id": "as_key",
+      "name": "鍵",
+      "kind": "image",
+      "file": "assets/key.svg"
+    },
+    {
+      "id": "as_note",
+      "name": "メモ",
+      "kind": "image",
+      "file": "assets/note.svg"
+    }
+  ],
+  "characters": [],
+  "items": [
+    {
+      "id": "i_key",
+      "name": "小さな鍵",
+      "kind": "item",
+      "image": "as_key",
+      "text": "時計の裏にテープで貼りつけてあった、小さな真鍮の鍵。"
+    },
+    {
+      "id": "i_note",
+      "name": "引き出しのメモ",
+      "kind": "info",
+      "image": "as_note",
+      "text": "引き出しに入っていたメモ。\n\n「扉の暗証番号は、本棚にある**色のついた本**の冊数を、**虹の色の順番**に並べた数」"
+    }
+  ],
+  "variables": [],
+  "phases": [
+    {
+      "id": "ph_open",
+      "name": "オープニング",
+      "kind": "script",
+      "advance": "auto",
+      "narrator": "anyone",
+      "next": {
+        "type": "next"
+      },
+      "body": "@背景 図書室\n# 放課後の図書室\nナレーション「放課後。図書委員の仕事を終えて、さあ帰ろうとしたその時――」\nナレーション「ガチャン。図書室の扉に、外から鍵がかけられてしまった。」\nナレーション「扉にはテンキー式の錠がついている。番号さえ分かれば、内側からも開けられそうだ。」\nナレーション「最終下校まで、あと15分。みんなで手分けして、番号の手がかりを探そう！」\n@選択肢 投票 どうする？\n* すぐに探索を始める\n* 深呼吸してから始める -> @ポップアップ すー……はー……。よし、落ち着いた！\n@選択肢終わり"
+    },
+    {
+      "id": "ph_explore",
+      "name": "図書室を探索",
+      "kind": "board",
+      "advance": "timer",
+      "timer": 900,
+      "next": {
+        "type": "goto",
+        "phase": "ph_timeout"
+      },
+      "body": "気になる所をクリックして調べよう。見つけた物はみんなで共有されます。",
+      "guide": "答えは 341（赤3・緑4・青1）。時計 → 鍵 → 引き出し → メモ の順に見つかります。",
+      "screen": {
+        "background": "as_lib",
+        "elements": [
+          {
+            "id": "el_tip",
+            "type": "text",
+            "x": 2,
+            "y": 2,
+            "w": 56,
+            "h": 8,
+            "label": "気になる所をクリックして調べよう",
+            "style": {
+              "fg": "#ffffff",
+              "size": 3.4,
+              "shadow": true,
+              "align": "left"
+            }
+          },
+          {
+            "id": "el_shelf",
+            "type": "panel",
+            "name": "本棚",
+            "x": 5,
+            "y": 15,
+            "w": 34,
+            "h": 65,
+            "label": "本棚",
+            "once": "none",
+            "onClick": [
+              {
+                "do": "show",
+                "to": "actor",
+                "title": "本棚",
+                "text": "ぎっしり並んだ本の中に、背表紙に**色のついた本**がまざっている。\n\n赤い本が**3冊**、緑の本が**4冊**、青い本が**1冊**。"
+              }
+            ]
+          },
+          {
+            "id": "el_clock",
+            "type": "panel",
+            "name": "時計",
+            "x": 43.5,
+            "y": 13,
+            "w": 13,
+            "h": 23,
+            "label": "時計",
+            "once": "none",
+            "onClick": [
+              {
+                "do": "if",
+                "cond": {
+                  "op": "has",
+                  "item": "i_key",
+                  "char": "any"
+                },
+                "then": [
+                  {
+                    "do": "show",
+                    "to": "actor",
+                    "title": "時計",
+                    "text": "時計は3時15分で止まっている。"
+                  }
+                ],
+                "else": [
+                  {
+                    "do": "give",
+                    "item": "i_key",
+                    "to": "public"
+                  },
+                  {
+                    "do": "show",
+                    "to": "all",
+                    "title": "時計",
+                    "text": "時計は3時15分で止まっている。\n……裏をのぞくと、**小さな鍵**がテープで貼ってあった！",
+                    "image": "as_key"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "el_drawer",
+            "type": "panel",
+            "name": "引き出し",
+            "x": 57,
+            "y": 63,
+            "w": 20,
+            "h": 13,
+            "label": "机の引き出し",
+            "once": "none",
+            "onClick": [
+              {
+                "do": "if",
+                "cond": {
+                  "op": "has",
+                  "item": "i_key",
+                  "char": "any"
+                },
+                "then": [
+                  {
+                    "do": "if",
+                    "cond": {
+                      "op": "has",
+                      "item": "i_note",
+                      "char": "any"
+                    },
+                    "then": [
+                      {
+                        "do": "show",
+                        "to": "actor",
+                        "title": "引き出し",
+                        "text": "引き出しの中は、もう空っぽだ。"
+                      }
+                    ],
+                    "else": [
+                      {
+                        "do": "give",
+                        "item": "i_note",
+                        "to": "public"
+                      },
+                      {
+                        "do": "show",
+                        "to": "all",
+                        "title": "引き出し",
+                        "text": "小さな鍵で引き出しが開いた！\n中に**メモ**が入っている。",
+                        "image": "as_note"
+                      }
+                    ]
+                  }
+                ],
+                "else": [
+                  {
+                    "do": "show",
+                    "to": "actor",
+                    "title": "引き出し",
+                    "text": "鍵がかかっている。小さな鍵穴がある。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "el_door",
+            "type": "input",
+            "name": "扉のテンキー",
+            "x": 70,
+            "y": 77,
+            "w": 28,
+            "h": 11,
+            "label": "扉の番号（3けた）",
+            "answers": [
+              "341"
+            ],
+            "once": "global",
+            "style": {
+              "bg": "#111827",
+              "fg": "#ffffff",
+              "size": 3.2,
+              "radius": 10
+            },
+            "onClick": [
+              {
+                "do": "goto",
+                "phase": "ph_clear"
+              }
+            ],
+            "onWrong": [
+              {
+                "do": "show",
+                "to": "actor",
+                "title": "ブッブー！",
+                "text": "扉は開かない。番号がちがうようだ。"
+              }
+            ]
+          },
+          {
+            "id": "el_hint",
+            "type": "button",
+            "name": "ヒント",
+            "x": 2,
+            "y": 79,
+            "w": 16,
+            "h": 9,
+            "label": "💡 ヒント",
+            "style": {
+              "bg": "#374151",
+              "fg": "#ffffff",
+              "size": 3,
+              "radius": 999
+            },
+            "once": "none",
+            "onClick": [
+              {
+                "do": "if",
+                "cond": {
+                  "op": "has",
+                  "item": "i_note",
+                  "char": "any"
+                },
+                "then": [
+                  {
+                    "do": "show",
+                    "to": "actor",
+                    "title": "ヒント",
+                    "text": "虹の色は「赤・橙・黄・緑・青・藍・紫」。本棚の色の本を、この順に数えてみよう。"
+                  }
+                ],
+                "else": [
+                  {
+                    "do": "if",
+                    "cond": {
+                      "op": "has",
+                      "item": "i_key",
+                      "char": "any"
+                    },
+                    "then": [
+                      {
+                        "do": "show",
+                        "to": "actor",
+                        "title": "ヒント",
+                        "text": "小さな鍵で開けられそうな所は？"
+                      }
+                    ],
+                    "else": [
+                      {
+                        "do": "show",
+                        "to": "actor",
+                        "title": "ヒント",
+                        "text": "壁の時計、何か変じゃない？"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "ph_clear",
+      "name": "クリア",
+      "kind": "script",
+      "advance": "gm",
+      "narrator": "anyone",
+      "isEnding": true,
+      "endingName": "脱出成功",
+      "next": {
+        "type": "goto",
+        "phase": "ph_fin"
+      },
+      "body": "@背景 図書室\n# 脱出成功！\nナレーション「ピピッ。テンキーが緑色に光り、扉の鍵が開いた！」\nナレーション「廊下に飛び出すと、ちょうど最終下校のチャイムが鳴りはじめた。」\nナレーション「おめでとう！　みんなで図書室から脱出できた！」"
+    },
+    {
+      "id": "ph_timeout",
+      "name": "時間切れ",
+      "kind": "script",
+      "advance": "gm",
+      "narrator": "anyone",
+      "isEnding": true,
+      "endingName": "時間切れ",
+      "next": {
+        "type": "goto",
+        "phase": "ph_fin"
+      },
+      "body": "@背景 図書室\n# 時間切れ……\nナレーション「キーンコーンカーンコーン……最終下校のチャイムが鳴ってしまった。」\nナレーション「しばらくして、見回りの先生が扉を開けてくれた。」\nナレーション「先生「……何してたの？」」\nナレーション「答えは「341」。本棚の色の本を、虹の順番（赤→緑→青）に数えると分かりました。」"
+    },
+    {
+      "id": "ph_fin",
+      "name": "おしまい",
+      "kind": "free",
+      "advance": "gm",
+      "next": {
+        "type": "end"
+      },
+      "body": "遊んでくれてありがとう！\nエディターでこのシナリオを開くと、ボタンや透明パネルの置き方を確認できます。"
+    }
+  ]
+}

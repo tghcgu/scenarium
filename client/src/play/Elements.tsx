@@ -1,0 +1,191 @@
+// 画面の要素（ボタン・画像・テキストなど）。プレイ画面とエディターで共通の見た目。
+import { type CSSProperties, useState } from 'react';
+import type { ElementV } from '../../../shared/protocol';
+import type { ElementStyle, ElementType } from '../../../shared/scenario';
+import { cx } from '../lib/util';
+import { RichText } from '../ui/RichText';
+
+export interface ElementVisualProps {
+  type: ElementType;
+  label?: string;
+  sub?: string;
+  image?: string;
+  style?: ElementStyle;
+  item?: { name: string; image?: string; visible: boolean };
+  disabled?: boolean;
+  done?: boolean;
+  clickable?: boolean;
+  costText?: string;
+  remaining?: number;
+  editor?: boolean;
+  hiddenFromMe?: boolean;
+  onClick?: () => void;
+  onAnswer?: (text: string) => Promise<boolean> | void;
+}
+
+export function elementCss(type: ElementType, s?: ElementStyle): CSSProperties {
+  const css: CSSProperties = {};
+  if (!s) return css;
+  if (s.bg && type !== 'panel' && type !== 'text' && type !== 'image' && type !== 'character') css.background = s.bg;
+  if (s.bg && type === 'text') css.background = s.bg;
+  if (s.fg) css.color = s.fg;
+  if (s.size) css.fontSize = `${s.size}cqh`;
+  if (s.radius != null) css.borderRadius = `${s.radius * 0.1}cqh`;
+  if (s.opacity != null) css.opacity = s.opacity;
+  if (s.border) css.border = s.border;
+  if (s.align) {
+    css.textAlign = s.align;
+    css.justifyContent = s.align === 'left' ? 'flex-start' : s.align === 'right' ? 'flex-end' : 'center';
+    if (type === 'button') css.alignItems = s.align === 'left' ? 'flex-start' : s.align === 'right' ? 'flex-end' : 'center';
+  }
+  return css;
+}
+
+function InputBox({ disabled, onAnswer, label }: { disabled?: boolean; label?: string; onAnswer?: (t: string) => Promise<boolean> | void }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      style={{ display: 'contents' }}
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!text.trim() || !onAnswer || busy) return;
+        setBusy(true);
+        const correct = await onAnswer(text);
+        setBusy(false);
+        if (correct) setText('');
+      }}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <input value={text} placeholder={label ?? '答えを入力'} disabled={disabled || busy} onChange={(e) => setText(e.target.value)} maxLength={100} />
+      <button type="submit" disabled={disabled || busy || !text.trim()}>
+        決定
+      </button>
+    </form>
+  );
+}
+
+export function ElementVisual(p: ElementVisualProps) {
+  const s = p.style;
+  const css = elementCss(p.type, s);
+  const interactive = !p.editor && p.clickable && !p.disabled;
+  const onClick = interactive ? p.onClick : undefined;
+  const hidden = p.hiddenFromMe ? 'el-hidden-gm' : undefined;
+
+  switch (p.type) {
+    case 'button':
+      return (
+        <div
+          className={cx('el el-button', s?.shadow && 'el-shadow', p.disabled && 'el-disabled', hidden)}
+          style={{ background: '#3b5bdb', color: '#fff', borderRadius: '1cqh', ...css }}
+          onClick={onClick}
+          role={interactive ? 'button' : undefined}
+        >
+          {p.image && <img src={p.image} alt="" style={{ maxHeight: '60%', maxWidth: '90%', objectFit: 'contain' }} />}
+          {p.label && <RichText inline text={p.label} />}
+          {p.sub && <span className="el-sub">{p.sub}</span>}
+          {(p.costText || p.remaining != null) && !p.done && (
+            <span className="el-meta">
+              {p.costText}
+              {p.remaining != null ? `${p.costText ? '・' : ''}残り${p.remaining}` : ''}
+            </span>
+          )}
+          {p.done && <span className="el-done-mark">✔ 調査済み</span>}
+        </div>
+      );
+    case 'panel':
+      return (
+        <div className={cx('el el-panel', p.disabled && 'el-disabled', hidden)} style={{ borderRadius: css.borderRadius }} onClick={onClick}>
+          {p.editor ? <div className="ed-panel-outline">{p.label || '透明パネル'}</div> : p.label ? <span className="el-panel-label">{p.label}</span> : null}
+        </div>
+      );
+    case 'text':
+      return (
+        <div
+          className={cx('el el-text', s?.shadow && 'el-text-shadow', p.clickable && 'el-clickable', hidden)}
+          style={{ color: '#fff', ...css, padding: s?.bg ? '0.8cqh 1cqw' : undefined }}
+          onClick={onClick}
+        >
+          <RichText inline text={p.label ?? ''} />
+        </div>
+      );
+    case 'image':
+      return (
+        <div className={cx('el el-image', p.clickable && 'el-clickable', hidden)} style={{ borderRadius: css.borderRadius, opacity: css.opacity }} onClick={onClick}>
+          {p.image ? <img src={p.image} alt="" /> : p.editor ? <div className="ed-panel-outline">画像を選んでください</div> : null}
+        </div>
+      );
+    case 'character':
+      return (
+        <div className={cx('el el-character', p.clickable && 'el-clickable', hidden)} style={{ opacity: css.opacity }} onClick={onClick}>
+          {p.image ? <img src={p.image} alt="" /> : p.editor ? <div className="ed-panel-outline">キャラを選んでください</div> : null}
+        </div>
+      );
+    case 'item': {
+      const it = p.item;
+      const visible = it?.visible ?? true;
+      return (
+        <div className={cx('el el-item', !visible && 'el-item-back', hidden)} style={{ borderRadius: css.borderRadius }} onClick={p.editor ? undefined : p.onClick}>
+          {visible && it?.image ? <img src={it.image} alt="" /> : <span style={{ flex: 1, display: 'flex', alignItems: 'center', fontSize: '5cqh' }}>{visible ? '📄' : '？'}</span>}
+          <span className="el-item-name">{it?.name ?? '情報・アイテム'}</span>
+        </div>
+      );
+    }
+    case 'input':
+      return (
+        <div className={cx('el el-input', hidden)} style={{ background: '#1f2937', color: '#fff', borderRadius: '1cqh', ...css }}>
+          {p.done ? (
+            <span className="el-solved">✔ {p.label ? `${p.label}：` : ''}解決済み</span>
+          ) : p.editor ? (
+            <>
+              <input placeholder={p.label ?? '答えを入力'} disabled />
+              <button disabled>決定</button>
+            </>
+          ) : (
+            <InputBox label={p.label} disabled={!p.clickable || p.disabled} onAnswer={p.onAnswer} />
+          )}
+        </div>
+      );
+  }
+}
+
+/** プレイ画面の要素レイヤー */
+export function ScreenLayer({
+  elements,
+  onClick,
+  onAnswer,
+  onOpenItem,
+}: {
+  elements: ElementV[];
+  onClick: (id: string) => void;
+  onAnswer: (id: string, text: string) => Promise<boolean>;
+  onOpenItem: (itemId: string) => void;
+}) {
+  return (
+    <div className="layer" style={{ zIndex: 3 }}>
+      {elements.map((el) => (
+        <div key={el.id} style={{ position: 'absolute', left: `${el.x}%`, top: `${el.y}%`, width: `${el.w}%`, height: `${el.h}%` }}>
+          <ElementVisual
+            type={el.type}
+            label={el.label}
+            sub={el.sub}
+            image={el.image}
+            style={el.style}
+            item={el.item}
+            disabled={el.disabled}
+            done={el.done}
+            clickable={el.clickable}
+            hiddenFromMe={el.hiddenFromMe}
+            costText={el.cost ? `${el.cost.amount}pt` : undefined}
+            remaining={el.remaining}
+            onClick={() => {
+              if (el.clickable && !el.disabled) onClick(el.id);
+              else if (el.type === 'item' && el.item?.visible) onOpenItem(el.item.id);
+            }}
+            onAnswer={(text) => onAnswer(el.id, text)}
+          />
+        </div>
+      ))}
+    </div>
+  );
+}

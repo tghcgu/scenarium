@@ -1,0 +1,220 @@
+// エディターから保存・読込されるシナリオの検証
+import { z } from 'zod';
+import type { Action, Condition, Scenario } from '../shared/scenario';
+import { SCENARIO_FORMAT } from '../shared/scenario';
+
+const VarValue = z.union([z.boolean(), z.number(), z.string()]);
+const Cmp = z.enum(['truthy', 'falsy', '==', '!=', '>', '>=', '<', '<=']);
+
+export const ConditionZ: z.ZodType<Condition> = z.lazy(() =>
+  z.union([
+    z.object({ op: z.literal('var'), var: z.string(), cmp: Cmp.optional(), value: VarValue.optional(), char: z.string().optional() }),
+    z.object({ op: z.literal('has'), item: z.string(), char: z.string().optional() }),
+    z.object({ op: z.literal('vote'), phase: z.string(), option: z.string() }),
+    z.object({ op: z.literal('clicked'), element: z.string(), char: z.string().optional() }),
+    z.object({ op: z.literal('visited'), phase: z.string() }),
+    z.object({ op: z.literal('and'), conds: z.array(ConditionZ) }),
+    z.object({ op: z.literal('or'), conds: z.array(ConditionZ) }),
+    z.object({ op: z.literal('not'), cond: ConditionZ }),
+  ]),
+);
+
+export const ActionZ: z.ZodType<Action> = z.lazy(() =>
+  z.union([
+    z.object({ do: z.literal('give'), item: z.string(), to: z.string() }),
+    z.object({ do: z.literal('take'), item: z.string() }),
+    z.object({ do: z.literal('reveal'), item: z.string() }),
+    z.object({ do: z.literal('set'), var: z.string(), value: VarValue, char: z.string().optional() }),
+    z.object({ do: z.literal('add'), var: z.string(), value: z.number(), char: z.string().optional() }),
+    z.object({
+      do: z.literal('show'),
+      to: z.string(),
+      title: z.string().optional(),
+      text: z.string().optional(),
+      image: z.string().optional(),
+      item: z.string().optional(),
+    }),
+    z.object({ do: z.literal('goto'), phase: z.string() }),
+    z.object({ do: z.literal('next') }),
+    z.object({ do: z.literal('bgm'), asset: z.string().nullable() }),
+    z.object({ do: z.literal('se'), asset: z.string(), to: z.string().optional() }),
+    z.object({ do: z.literal('bg'), asset: z.string().nullable() }),
+    z.object({ do: z.literal('log'), text: z.string() }),
+    z.object({ do: z.literal('if'), cond: ConditionZ, then: z.array(ActionZ), else: z.array(ActionZ).optional() }),
+    z.object({ do: z.literal('timer'), op: z.enum(['start', 'stop', 'add']), seconds: z.number().optional() }),
+    z.object({
+      do: z.literal('discord'),
+      voice: z.enum(['keep', 'main', 'private']).optional(),
+      mute: z.enum(['keep', 'all', 'none']).optional(),
+      message: z.string().optional(),
+    }),
+  ]),
+);
+
+const Id = z.string().min(1).max(80);
+const Pct = z.number().min(-50).max(150);
+
+const ElementZ = z.looseObject({
+  id: Id,
+  type: z.enum(['button', 'image', 'text', 'item', 'panel', 'character', 'input']),
+  name: z.string().optional(),
+  x: Pct,
+  y: Pct,
+  w: z.number().min(0.5).max(200),
+  h: z.number().min(0.5).max(200),
+  label: z.string().optional(),
+  sub: z.string().optional(),
+  asset: z.string().optional(),
+  item: z.string().optional(),
+  character: z.string().optional(),
+  style: z
+    .looseObject({
+      bg: z.string().optional(),
+      fg: z.string().optional(),
+      size: z.number().optional(),
+      radius: z.number().optional(),
+      opacity: z.number().optional(),
+      border: z.string().optional(),
+      align: z.enum(['left', 'center', 'right']).optional(),
+      shadow: z.boolean().optional(),
+    })
+    .optional(),
+  visibleTo: z.array(z.string()).optional(),
+  showIf: ConditionZ.nullable().optional(),
+  enableIf: ConditionZ.nullable().optional(),
+  once: z.enum(['none', 'perChar', 'global']).optional(),
+  hideWhenDone: z.boolean().optional(),
+  cost: z.object({ var: z.string(), amount: z.number() }).nullable().optional(),
+  gives: z.array(z.string()).optional(),
+  onClick: z.array(ActionZ).optional(),
+  answers: z.array(z.string()).optional(),
+  onWrong: z.array(ActionZ).optional(),
+});
+
+const NextZ = z.union([
+  z.object({ type: z.literal('next') }),
+  z.object({ type: z.literal('goto'), phase: z.string() }),
+  z.object({ type: z.literal('branch'), branches: z.array(z.object({ cond: ConditionZ, phase: z.string() })), else: z.string() }),
+  z.object({ type: z.literal('end') }),
+]);
+
+const PhaseZ = z.looseObject({
+  id: Id,
+  name: z.string(),
+  kind: z.enum(['script', 'charSelect', 'handout', 'board', 'vote', 'free']),
+  body: z.string().optional(),
+  guide: z.string().optional(),
+  timer: z.number().min(0).max(86400).optional(),
+  advance: z.enum(['gm', 'ready', 'timer', 'auto']),
+  narrator: z.enum(['gm', 'anyone', 'host']).optional(),
+  bgm: z.string().nullable().optional(),
+  isEnding: z.boolean().optional(),
+  endingName: z.string().optional(),
+  screen: z.looseObject({ background: z.string().optional(), elements: z.array(ElementZ) }).optional(),
+  vote: z
+    .looseObject({
+      question: z.string(),
+      options: z.union([z.literal('characters'), z.array(z.object({ id: Id, label: z.string() }))]),
+      tie: z.enum(['gm', 'random', 'none']),
+      showVoters: z.boolean(),
+    })
+    .optional(),
+  next: NextZ,
+  onEnter: z.array(ActionZ).optional(),
+  onExit: z.array(ActionZ).optional(),
+  discord: z
+    .looseObject({ voice: z.enum(['keep', 'main', 'private']), mute: z.enum(['keep', 'all', 'none']), message: z.string().optional() })
+    .optional(),
+});
+
+export const ScenarioZ = z.looseObject({
+  format: z.string(),
+  id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+  updatedAt: z.number().optional(),
+  meta: z.looseObject({
+    title: z.string().max(200),
+    shortTitle: z.string().optional(),
+    hashtag: z.string().optional(),
+    description: z.string().optional(),
+    author: z.string().optional(),
+    playersMin: z.number().int().min(1).max(50),
+    playersMax: z.number().int().min(1).max(50),
+    durationMin: z.number().optional(),
+    gmMode: z.enum(['gm', 'gmless', 'both']),
+    cover: z.string().optional(),
+  }),
+  look: z.looseObject({
+    titleBg: z.string().optional(),
+    titleBgm: z.string().optional(),
+    accent: z.string().optional(),
+    font: z.enum(['gothic', 'mincho']).optional(),
+    textWindow: z.enum(['dark', 'light', 'glass']).optional(),
+  }),
+  assets: z.array(z.looseObject({ id: Id, name: z.string(), kind: z.enum(['image', 'audio']), file: z.string() })),
+  characters: z.array(
+    z.looseObject({
+      id: Id,
+      name: z.string(),
+      kana: z.string().optional(),
+      aliases: z.array(z.string()).optional(),
+      color: z.string().optional(),
+      portrait: z.string().optional(),
+      sprites: z.array(z.object({ name: z.string(), asset: z.string() })).optional(),
+      profile: z.string().optional(),
+      handout: z.string().optional(),
+      goals: z.string().optional(),
+      playable: z.boolean(),
+    }),
+  ),
+  items: z.array(
+    z.looseObject({
+      id: Id,
+      name: z.string(),
+      kind: z.enum(['info', 'item', 'material']),
+      text: z.string().optional(),
+      image: z.string().optional(),
+      initial: z.string().optional(),
+      revealable: z.boolean().optional(),
+      transferable: z.boolean().optional(),
+    }),
+  ),
+  variables: z.array(
+    z.looseObject({
+      id: Id,
+      name: z.string(),
+      type: z.enum(['flag', 'number', 'text']),
+      initial: VarValue,
+      perCharacter: z.boolean().optional(),
+      visible: z.boolean().optional(),
+    }),
+  ),
+  phases: z.array(PhaseZ),
+});
+
+export function validateScenario(input: unknown): { ok: true; scenario: Scenario } | { ok: false; errors: string[] } {
+  const r = ScenarioZ.safeParse(input);
+  if (!r.success) {
+    return {
+      ok: false,
+      errors: r.error.issues.slice(0, 20).map((i) => `${i.path.join('.') || '(全体)'}: ${i.message}`),
+    };
+  }
+  const sc = r.data as unknown as Scenario;
+  if (!sc.format) sc.format = SCENARIO_FORMAT;
+  // IDの重複チェック
+  const errors: string[] = [];
+  const dup = (label: string, ids: string[]) => {
+    const seen = new Set<string>();
+    for (const id of ids) {
+      if (seen.has(id)) errors.push(`${label}のID「${id}」が重複しています`);
+      seen.add(id);
+    }
+  };
+  dup('フェーズ', sc.phases.map((p) => p.id));
+  dup('キャラクター', sc.characters.map((c) => c.id));
+  dup('情報・アイテム', sc.items.map((i) => i.id));
+  dup('変数', sc.variables.map((v) => v.id));
+  dup('素材', sc.assets.map((a) => a.id));
+  if (errors.length) return { ok: false, errors };
+  return { ok: true, scenario: sc };
+}

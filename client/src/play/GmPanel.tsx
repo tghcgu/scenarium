@@ -1,0 +1,390 @@
+// GM・進行役のパネル
+import { type ReactNode, useState } from 'react';
+import type { PlayView, Role, VarV } from '../../../shared/protocol';
+import { PHASE_KIND_ICON } from '../../../shared/scenario';
+import type { Act } from '../lib/room';
+import { copyText, cx } from '../lib/util';
+import { RichText } from '../ui/RichText';
+import { toast } from '../ui/Toasts';
+import { charOf } from './Stage';
+
+function Block({ title, children, right }: { title: string; children: ReactNode; right?: ReactNode }) {
+  return (
+    <div className="gm-block">
+      <div className="gm-block-title">
+        {title}
+        <span className="spacer" />
+        {right}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function VarEditor({ v, view, act }: { v: VarV; view: PlayView; act: Act }) {
+  const set = (value: string | number | boolean, char?: string) => void act({ t: 'gm.var', var: v.id, value, char });
+  const input = (value: unknown, char?: string) =>
+    v.type === 'flag' ? (
+      <input type="checkbox" checked={!!value} onChange={(e) => set(e.target.checked, char)} />
+    ) : (
+      <input
+        className="input input-sm"
+        style={{ width: v.type === 'number' ? 70 : 120 }}
+        type={v.type === 'number' ? 'number' : 'text'}
+        defaultValue={String(value ?? '')}
+        key={String(value)}
+        onBlur={(e) => {
+          if (e.target.value !== String(value ?? '')) set(v.type === 'number' ? Number(e.target.value) : e.target.value, char);
+        }}
+      />
+    );
+  if (!v.perCharacter)
+    return (
+      <>
+        <span>{v.name}</span>
+        <span>{input(v.value)}</span>
+      </>
+    );
+  return (
+    <>
+      <span>{v.name}</span>
+      <span className="row">
+        {Object.entries(v.values ?? {}).map(([cid, val]) => (
+          <span key={cid} className="row small" style={{ gap: 4 }}>
+            {charOf(view, cid)?.name.split(/\s/).pop()}
+            {input(val, cid)}
+          </span>
+        ))}
+      </span>
+    </>
+  );
+}
+
+export function GmPanel({ view, act, inviteUrl }: { view: PlayView; act: Act; inviteUrl: string }) {
+  const gm = view.me.gm;
+  const ph = view.phase;
+  const [gotoId, setGotoId] = useState('');
+  const [minutes, setMinutes] = useState(5);
+  const [popupTo, setPopupTo] = useState('all');
+  const [popupText, setPopupText] = useState('');
+  const [itemTarget, setItemTarget] = useState<Record<string, string>>({});
+  const t = view.timer;
+  const playable = view.characters.filter((c) => c.playable);
+  const discord = view.room.discord;
+
+  const runDiscord = async (op: 'voice-main' | 'voice-private' | 'mute' | 'unmute' | 'setup' | 'cleanup') => {
+    if (op === 'cleanup' && !confirm('この卓のために作ったDiscordのカテゴリー・チャンネルを削除します。よろしいですか？')) return;
+    const r = await act({ t: 'gm.discord', op });
+    if (r.ok && typeof r.data === 'string') toast(r.data, 'success');
+  };
+
+  return (
+    <div>
+      <Block title={gm ? '🎬 進行（GM）' : '🎬 進行役'}>
+        {view.room.status === 'lobby' ? (
+          <button className="btn btn-primary btn-block" onClick={() => void act({ t: 'gm.start' })}>
+            ▶ ゲームを始める
+          </button>
+        ) : (
+          <>
+            <div className="row mb">
+              <span className="phase-pill">
+                {ph ? `${PHASE_KIND_ICON[ph.kind]} ${ph.index + 1}. ${ph.name}` : '―'}
+              </span>
+              {ph && !ph.complete && <span className="badge badge-yellow">進行中</span>}
+              {ph?.complete && <span className="badge badge-green">完了</span>}
+            </div>
+            {view.gm?.guide && (
+              <div className="gm-guide mb">
+                <RichText text={view.gm.guide} />
+              </div>
+            )}
+            <div className="row">
+              <button className="btn btn-primary" disabled={view.room.status !== 'playing'} onClick={() => void act({ t: 'gm.next' })}>
+                次のフェーズへ ▶
+              </button>
+              <span className="small muted">
+                準備完了 {view.ready.count}/{view.ready.total}
+              </span>
+            </div>
+            {view.phases && (
+              <div className="row mt">
+                <select className="select select-sm grow" value={gotoId} onChange={(e) => setGotoId(e.target.value)}>
+                  <option value="">フェーズを選んで移動…</option>
+                  {view.phases.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.index + 1}. {PHASE_KIND_ICON[p.kind]} {p.name}
+                    </option>
+                  ))}
+                </select>
+                <button className="btn btn-sm" disabled={!gotoId} onClick={() => void act({ t: 'gm.goto', phase: gotoId })}>
+                  移動
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </Block>
+
+      {view.room.status === 'playing' && (
+        <Block title="⏱ タイマー">
+          <div className="row">
+            {t.running ? (
+              <button className="btn btn-sm" onClick={() => void act({ t: 'gm.timer', op: 'pause' })}>
+                ⏸ 一時停止
+              </button>
+            ) : t.remaining ? (
+              <button className="btn btn-sm" onClick={() => void act({ t: 'gm.timer', op: 'resume' })}>
+                ▶ 再開
+              </button>
+            ) : null}
+            <button className="btn btn-sm" onClick={() => void act({ t: 'gm.timer', op: 'add', seconds: 60 })}>
+              ＋1分
+            </button>
+            <button className="btn btn-sm" onClick={() => void act({ t: 'gm.timer', op: 'add', seconds: -60 })}>
+              －1分
+            </button>
+          </div>
+          <div className="row mt">
+            <input className="input input-sm" type="number" min={1} max={180} style={{ width: 70 }} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} />
+            <span className="small">分で</span>
+            <button className="btn btn-sm" onClick={() => void act({ t: 'gm.timer', op: 'start', seconds: minutes * 60 })}>
+              新しく開始
+            </button>
+          </div>
+        </Block>
+      )}
+
+      {ph?.kind === 'vote' && view.vote && (
+        <Block title="🗳️ 投票の操作">
+          <div className="row">
+            {!view.vote.closed ? (
+              <button className="btn btn-sm" onClick={() => void act({ t: 'gm.vote', op: 'close' })}>
+                締め切る
+              </button>
+            ) : (
+              <button className="btn btn-sm" onClick={() => void act({ t: 'gm.vote', op: 'reopen' })}>
+                投票をやり直す
+              </button>
+            )}
+          </div>
+          {(gm || view.vote.needTieBreak) && (
+            <div className="mt">
+              <div className="mini-label mb">結果を決める{view.vote.needTieBreak ? '（同票です）' : ''}</div>
+              <div className="row">
+                {view.vote.options.map((o) => (
+                  <button key={o.id} className="btn btn-sm" onClick={() => void act({ t: 'gm.vote', op: 'decide', option: o.id })}>
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </Block>
+      )}
+
+      <Block
+        title={`👥 参加者（${view.members.filter((m) => !m.virtual).length}）`}
+        right={
+          playable.length > 0 && view.room.status !== 'ended' ? (
+            <button className="btn btn-sm" onClick={() => void act({ t: 'gm.randomAssign' })}>
+              🎲 ランダム配役
+            </button>
+          ) : undefined
+        }
+      >
+        {view.members.map((m) => (
+          <div key={m.id} className="member-row">
+            <span className={cx('dot', m.online && 'dot-on')} title={m.online ? '接続中' : '未接続'} />
+            {m.avatar ? <img className="avatar" src={m.avatar} alt="" /> : <span className="avatar">{m.name.slice(0, 1)}</span>}
+            <span className="grow ellipsis" style={{ minWidth: 80 }}>
+              <b>{m.name}</b>
+              {m.host && <span className="badge" style={{ marginLeft: 4 }}>ホスト</span>}
+              {m.discord && <span className="badge" style={{ marginLeft: 4 }}>Discord</span>}
+              {m.virtual && <span className="badge" style={{ marginLeft: 4 }}>テスト用</span>}
+              {m.ready && <span className="badge badge-green" style={{ marginLeft: 4 }}>準備完了</span>}
+            </span>
+            <select
+              className="select select-sm"
+              style={{ width: 112 }}
+              value={m.role}
+              disabled={m.id === view.me.memberId}
+              onChange={(e) => void act({ t: 'gm.role', member: m.id, role: e.target.value as Role })}
+            >
+              {gm && <option value="gm">GM</option>}
+              <option value="player">プレイヤー</option>
+              <option value="spectator">観戦</option>
+            </select>
+            {playable.length > 0 && m.role === 'player' && (
+              <select className="select select-sm" style={{ width: 120 }} value={m.charId ?? ''} onChange={(e) => void act({ t: 'gm.assign', member: m.id, charId: e.target.value || null })}>
+                <option value="">（キャラなし）</option>
+                {playable.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            {gm && view.gm?.links?.[m.id] && (
+              <button
+                className="icon-btn"
+                title="この人専用のリンクをコピー"
+                onClick={async () => (await copyText(view.gm!.links![m.id])) && toast(`${m.name}さんの専用リンクをコピーしました`, 'success')}
+              >
+                🔗
+              </button>
+            )}
+            {m.id !== view.me.memberId && !m.virtual && (
+              <button className="icon-btn" title="退出させる" onClick={() => confirm(`${m.name}さんを退出させますか？`) && void act({ t: 'gm.kick', member: m.id })}>
+                🚪
+              </button>
+            )}
+          </div>
+        ))}
+      </Block>
+
+      {gm && view.gm && view.gm.items.length > 0 && (
+        <Block title="📦 情報・アイテム（配布・回収）">
+          {view.gm.items.map((it) => (
+            <div key={it.id} className="member-row">
+              <span className="grow" style={{ minWidth: 100 }}>
+                <b className="small">{it.name}</b>
+                <br />
+                <span className="small muted">{it.public ? '公開中' : it.holder ? `${charOf(view, it.holder)?.name}が所持` : '未配布'}</span>
+              </span>
+              <select className="select select-sm" style={{ width: 110 }} value={itemTarget[it.id] ?? ''} onChange={(e) => setItemTarget({ ...itemTarget, [it.id]: e.target.value })}>
+                <option value="">渡す相手…</option>
+                {playable.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              <button className="btn btn-sm" disabled={!itemTarget[it.id]} onClick={() => void act({ t: 'gm.item', item: it.id, op: 'give', to: itemTarget[it.id] })}>
+                渡す
+              </button>
+              {!it.public ? (
+                <button className="btn btn-sm" onClick={() => void act({ t: 'gm.item', item: it.id, op: 'reveal' })}>
+                  公開
+                </button>
+              ) : (
+                <button className="btn btn-sm" onClick={() => void act({ t: 'gm.item', item: it.id, op: 'hide' })}>
+                  非公開
+                </button>
+              )}
+              {(it.holder || it.public) && (
+                <button className="btn btn-sm btn-ghost" onClick={() => void act({ t: 'gm.item', item: it.id, op: 'take' })}>
+                  回収
+                </button>
+              )}
+            </div>
+          ))}
+        </Block>
+      )}
+
+      {gm && view.gm && view.gm.vars.length > 0 && (
+        <Block title="🔢 変数・フラグ">
+          <div className="kv">
+            {view.gm.vars.map((v) => (
+              <VarEditor key={v.id} v={v} view={view} act={act} />
+            ))}
+          </div>
+        </Block>
+      )}
+
+      {gm && (
+        <Block title="💬 ポップアップを送る">
+          <select className="select select-sm mb" value={popupTo} onChange={(e) => setPopupTo(e.target.value)}>
+            <option value="all">全員</option>
+            {view.members
+              .filter((m) => !m.virtual && m.id !== view.me.memberId)
+              .map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                  {m.charId ? `（${charOf(view, m.charId)?.name}）` : ''}
+                </option>
+              ))}
+          </select>
+          <textarea className="textarea" style={{ minHeight: 60 }} value={popupText} onChange={(e) => setPopupText(e.target.value)} placeholder="画面に表示する文（その場で追加の情報を渡すときなどに）" />
+          <button
+            className="btn btn-sm mt"
+            disabled={!popupText.trim()}
+            onClick={async () => {
+              const r = await act({ t: 'gm.popup', to: popupTo === 'all' ? 'all' : [popupTo], text: popupText });
+              if (r.ok) {
+                setPopupText('');
+                toast('送りました', 'success');
+              }
+            }}
+          >
+            送る
+          </button>
+        </Block>
+      )}
+
+      {discord?.botReady && (
+        <Block title="🎧 Discord">
+          {!discord.linked ? (
+            <div className="small muted">この部屋はWebから作られたため、Discordとはつながっていません。Discordで <code>/game new</code> を使うと、ボイスの自動移動などが使えます。</div>
+          ) : (
+            <>
+              <div className="small muted mb">{discord.guildName} と連携中</div>
+              <div className="row">
+                <button className="btn btn-sm" onClick={() => runDiscord('voice-main')}>
+                  全員を全体ボイスへ
+                </button>
+                <button className="btn btn-sm" onClick={() => runDiscord('voice-private')} disabled={!discord.channels}>
+                  キャラ別の個室へ
+                </button>
+                <button className="btn btn-sm" onClick={() => runDiscord('mute')}>
+                  全員ミュート
+                </button>
+                <button className="btn btn-sm" onClick={() => runDiscord('unmute')}>
+                  ミュート解除
+                </button>
+              </div>
+              <div className="row mt">
+                {!discord.channels ? (
+                  <button className="btn btn-sm" onClick={() => runDiscord('setup')}>
+                    カテゴリー・チャンネルを作成
+                  </button>
+                ) : (
+                  <button className="btn btn-sm btn-danger" onClick={() => runDiscord('cleanup')}>
+                    作ったチャンネルを削除
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </Block>
+      )}
+
+      <Block title="⚙ 部屋">
+        <div className="row mb">
+          <button className="btn btn-sm" onClick={async () => (await copyText(inviteUrl)) && toast('招待URLをコピーしました', 'success')}>
+            🔗 招待URLをコピー
+          </button>
+          <label className="check small">
+            <input type="checkbox" checked={view.room.allowGuests} onChange={(e) => void act({ t: 'gm.settings', allowGuests: e.target.checked })} />
+            URLから誰でも参加できる
+          </label>
+        </div>
+        <div className="row">
+          {view.room.status === 'playing' && (
+            <button className="btn btn-sm" onClick={() => confirm('ゲームを終了してエンドカードを表示しますか？') && void act({ t: 'gm.end' })}>
+              🏁 ゲーム終了
+            </button>
+          )}
+          {(gm || view.room.status === 'ended') && (
+            <button className="btn btn-sm" onClick={() => void act({ t: 'gm.revealAll', value: !view.room.revealAll })}>
+              {view.room.revealAll ? '🔒 全公開をやめる' : '🔓 すべての情報を公開（感想戦）'}
+            </button>
+          )}
+          <button className="btn btn-sm btn-danger" onClick={() => confirm('最初からやり直します（配役はそのまま）。よろしいですか？') && void act({ t: 'gm.restart' })}>
+            ↺ 最初から
+          </button>
+        </div>
+      </Block>
+    </div>
+  );
+}

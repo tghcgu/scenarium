@@ -1,0 +1,605 @@
+// シナリオエディター
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Asset, Phase, PhaseKind, Scenario } from '../../../shared/scenario';
+import { createPhase, findAsset, newId, PHASE_KIND_ICON, PHASE_KIND_LABEL } from '../../../shared/scenario';
+import { compileScript } from '../../../shared/script';
+import { ApiError, api, getEditorKey, setEditorKey } from '../lib/api';
+import { cx, download } from '../lib/util';
+import { Logo } from '../pages/Home';
+import { Modal } from '../ui/Modal';
+import { toast } from '../ui/Toasts';
+import { EdContext, type EditorCtx, type UpdateOpts } from './context';
+import { PhaseEditor } from './PhaseEditor';
+import { AssetsEditor, CharactersEditor, ItemsEditor, MetaEditor, VariablesEditor } from './sections';
+
+type SaveState = 'saved' | 'dirty' | 'saving' | 'error';
+
+function nextLabel(sc: Scenario, p: Phase): string {
+  const name = (id: string) => sc.phases.find((x) => x.id === id)?.name ?? '？';
+  switch (p.next.type) {
+    case 'next':
+      return '一つ下へ';
+    case 'goto':
+      return name(p.next.phase);
+    case 'branch':
+      return `分岐${p.next.branches.length}＋その他`;
+    case 'end':
+      return '終わり';
+  }
+}
+
+/** シナリオの問題点チェック */
+function lint(sc: Scenario): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  const phaseIds = new Set(sc.phases.map((p) => p.id));
+  const itemIds = new Set(sc.items.map((i) => i.id));
+  const varIds = new Set(sc.variables.map((v) => v.id));
+  for (const p of sc.phases) {
+    const w: string[] = [];
+    if (p.kind === 'script') for (const e of compileScript(p.body ?? '', sc).errors) w.push(`台本${e.line}行目：${e.message}`);
+    if (p.next.type === 'goto' && !phaseIds.has(p.next.phase)) w.push('次へ：移動先のフェーズが選ばれていません');
+    if (p.next.type === 'branch') {
+      if (!phaseIds.has(p.next.else)) w.push('分岐：「どれにも当てはまらない時」のフェーズが選ばれていません');
+      p.next.branches.forEach((b, i) => !phaseIds.has(b.phase) && w.push(`分岐${i + 1}：移動先のフェーズが選ばれていません`));
+    }
+    for (const el of p.screen?.elements ?? []) {
+      const n = el.name || el.label || el.type;
+      for (const g of el.gives ?? []) if (!itemIds.has(g)) w.push(`画面「${n}」：調査カードが選ばれていません`);
+      if (el.item && !itemIds.has(el.item)) w.push(`画面「${n}」：情報・アイテムが見つかりません`);
+      if (el.cost?.var && !varIds.has(el.cost.var)) w.push(`画面「${n}」：ポイントの変数が見つかりません`);
+      if (el.type === 'input' && !(el.answers ?? []).length) w.push(`画面「${n}」：正解が設定されていません`);
+      if (el.asset && !findAsset(sc.assets, el.asset)) w.push(`画面「${n}」：画像が見つかりません`);
+    }
+    if (w.length) out[p.id] = w;
+  }
+  return out;
+}
+
+function LoginGate({ onDone, message }: { onDone: () => void; message: string }) {
+  const [pw, setPw] = useState('');
+  return (
+    <div className="join-page">
+      <div className="card join-card">
+        <h2>エディターにログイン</h2>
+        <p className="muted small">{message}</p>
+        <form
+          className="row row-nowrap"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              const r = await api<{ key: string }>('POST', '/api/editor/login', { password: pw });
+              setEditorKey(r.key);
+              onDone();
+            } catch (err) {
+              toast((err as Error).message, 'error');
+            }
+          }}
+        >
+          <input className="input grow" type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="パスワード" autoFocus />
+          <button className="btn btn-primary" type="submit">
+            ログイン
+          </button>
+        </form>
+        <a className="btn btn-ghost mt" href="/">
+          ← トップへ
+        </a>
+      </div>
+    </div>
+  );
+}
+
+function HistoryModal({ id, onClose, onRestored, saveNow }: { id: string; onClose: () => void; onRestored: (sc: Scenario, urls: Record<string, string>) => void; saveNow: () => Promise<boolean> }) {
+  const [list, setList] = useState<{ ts: number; label?: string; title: string }[] | null>(null);
+  const [label, setLabel] = useState('');
+  const load = useCallback(() => {
+    api<{ ts: number; label?: string; title: string }[]>('GET', `/api/scenarios/${id}/history`)
+      .then(setList)
+      .catch((e) => toast(e.message, 'error'));
+  }, [id]);
+  useEffect(load, [load]);
+  return (
+    <Modal open onClose={onClose} title="保存履歴">
+      <div className="row row-nowrap mb">
+        <input className="input grow" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="メモ（例：テストプレイ前）" />
+        <button
+          className="btn btn-primary"
+          onClick={async () => {
+            if (!(await saveNow())) return;
+            await api('POST', `/api/scenarios/${id}/snapshot`, { label });
+            setLabel('');
+            toast('今の状態を履歴に残しました', 'success');
+            load();
+          }}
+        >
+          今の状態を残す
+        </button>
+      </div>
+      {!list ? (
+        <div className="empty">読み込み中…</div>
+      ) : !list.length ? (
+        <div className="empty">まだ履歴はありません</div>
+      ) : (
+        list.map((h) => (
+          <div key={h.ts} className="member-row">
+            <span className="grow">
+              <b>{new Date(h.ts).toLocaleString('ja-JP')}</b> <span className="muted small">{h.label}</span>
+              <br />
+              <span className="small faint">{h.title}</span>
+            </span>
+            <button
+              className="btn btn-sm"
+              onClick={async () => {
+                if (!confirm('この時点の内容に戻しますか？（今の内容も履歴に残ります）')) return;
+                try {
+                  const r = await api<{ scenario: Scenario; assetUrls: Record<string, string> }>('POST', `/api/scenarios/${id}/restore`, { ts: h.ts });
+                  onRestored(r.scenario, r.assetUrls);
+                  toast('復元しました', 'success');
+                  onClose();
+                } catch (e) {
+                  toast((e as Error).message, 'error');
+                }
+              }}
+            >
+              この時点に戻す
+            </button>
+          </div>
+        ))
+      )}
+    </Modal>
+  );
+}
+
+export function EditorPage({ id }: { id: string }) {
+  const [sc, setSc] = useState<Scenario | null>(null);
+  const [assetUrls, setAssetUrls] = useState<Record<string, string>>({});
+  const [error, setError] = useState<ApiError | null>(null);
+  const [section, setSection] = useState<string>(() => decodeURIComponent(location.hash.slice(1)) || 'meta');
+  const [saveState, setSaveState] = useState<SaveState>('saved');
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [, rerender] = useState(0);
+  const scRef = useRef<Scenario | null>(null);
+  const past = useRef<Scenario[]>([]);
+  const future = useRef<Scenario[]>([]);
+  const lastKey = useRef<{ key: string; t: number } | null>(null);
+  const dragFrom = useRef<number | null>(null);
+  const [dragOver, setDragOver] = useState<number | null>(null);
+  const importRef = useRef<HTMLInputElement>(null);
+
+  const load = useCallback(() => {
+    setError(null);
+    api<{ scenario: Scenario; assetUrls: Record<string, string> }>('GET', `/api/scenarios/${id}`)
+      .then((r) => {
+        scRef.current = r.scenario;
+        setSc(r.scenario);
+        setAssetUrls(r.assetUrls);
+        document.title = `${r.scenario.meta.title} - エディター | 謎卓`;
+      })
+      .catch((e) => setError(e instanceof ApiError ? e : new ApiError(0, String(e), null)));
+  }, [id]);
+  useEffect(load, [load]);
+
+  useEffect(() => {
+    history.replaceState(null, '', `#${encodeURIComponent(section)}`);
+  }, [section]);
+  useEffect(() => {
+    const onHash = () => setSection(decodeURIComponent(location.hash.slice(1)) || 'meta');
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  const update = useCallback((fn: (d: Scenario) => void, opts: UpdateOpts = {}) => {
+    const prev = scRef.current;
+    if (!prev) return;
+    const next = structuredClone(prev);
+    fn(next);
+    if (opts.history !== false) {
+      const now = Date.now();
+      const same = opts.coalesce && lastKey.current && lastKey.current.key === opts.coalesce && now - lastKey.current.t < 1500;
+      if (!same) {
+        past.current.push(prev);
+        if (past.current.length > 100) past.current.shift();
+        future.current = [];
+      }
+      lastKey.current = opts.coalesce ? { key: opts.coalesce, t: now } : null;
+    }
+    scRef.current = next;
+    setSc(next);
+    setSaveState('dirty');
+  }, []);
+
+  const checkpoint = useCallback(() => {
+    if (!scRef.current) return;
+    past.current.push(scRef.current);
+    future.current = [];
+    lastKey.current = null;
+  }, []);
+
+  const undo = useCallback(() => {
+    const prev = past.current.pop();
+    if (!prev || !scRef.current) return;
+    future.current.push(scRef.current);
+    scRef.current = prev;
+    setSc(prev);
+    setSaveState('dirty');
+    lastKey.current = null;
+  }, []);
+  const redo = useCallback(() => {
+    const next = future.current.pop();
+    if (!next || !scRef.current) return;
+    past.current.push(scRef.current);
+    scRef.current = next;
+    setSc(next);
+    setSaveState('dirty');
+    lastKey.current = null;
+  }, []);
+
+  const saveNow = useCallback(async (): Promise<boolean> => {
+    const cur = scRef.current;
+    if (!cur) return false;
+    setSaveState('saving');
+    try {
+      const r = await api<{ assetUrls: Record<string, string> }>('PUT', `/api/scenarios/${id}`, cur);
+      setAssetUrls((u) => ({ ...u, ...r.assetUrls }));
+      setSaveState((s) => (s === 'saving' && scRef.current === cur ? 'saved' : 'dirty'));
+      setSaveError(null);
+      return true;
+    } catch (e) {
+      setSaveState('error');
+      setSaveError((e as Error).message);
+      return false;
+    }
+  }, [id]);
+
+  // 自動保存
+  useEffect(() => {
+    if (saveState !== 'dirty') return;
+    const t = setTimeout(() => void saveNow(), 1000);
+    return () => clearTimeout(t);
+  }, [sc, saveState, saveNow]);
+
+  useEffect(() => {
+    const onBefore = (e: BeforeUnloadEvent) => {
+      if (saveState !== 'saved') {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', onBefore);
+    return () => window.removeEventListener('beforeunload', onBefore);
+  }, [saveState]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+        rerender((x) => x + 1);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redo();
+        rerender((x) => x + 1);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void saveNow();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [undo, redo, saveNow]);
+
+  const upload = useCallback(
+    async (files: FileList | File[]): Promise<Asset[]> => {
+      const added: Asset[] = [];
+      for (const f of Array.from(files)) {
+        try {
+          const r = await api<{ asset: Asset; url: string }>('POST', `/api/scenarios/${id}/assets`, f, {
+            'x-filename': encodeURIComponent(f.name),
+            'content-type': f.type || 'application/octet-stream',
+          });
+          added.push(r.asset);
+          setAssetUrls((u) => ({ ...u, [r.asset.id]: r.url }));
+        } catch (e) {
+          toast(`${f.name}：${(e as Error).message}`, 'error');
+        }
+      }
+      if (added.length)
+        update(
+          (d) => {
+            for (const a of added) if (!d.assets.some((x) => x.id === a.id)) d.assets.push(a);
+          },
+          { history: false },
+        );
+      return added;
+    },
+    [id, update],
+  );
+
+  const test = useCallback(
+    async (phaseId?: string, line?: number) => {
+      const w = window.open('about:blank', '_blank');
+      try {
+        const r = await api<{ code: string; token: string }>('POST', `/api/scenarios/${id}/test`, { scenario: scRef.current, phaseId, line });
+        const url = `/r/${r.code}#t=${encodeURIComponent(r.token)}`;
+        if (w) w.location.href = url;
+        else location.href = url;
+      } catch (e) {
+        w?.close();
+        toast((e as Error).message, 'error');
+      }
+    },
+    [id],
+  );
+
+  const assetUrl = useCallback(
+    (ref?: string | null) => {
+      if (!ref) return undefined;
+      if (/^https?:\/\//.test(ref)) return ref;
+      const a = findAsset(scRef.current?.assets ?? [], ref);
+      return a ? assetUrls[a.id] : undefined;
+    },
+    [assetUrls],
+  );
+
+  const ctx: EditorCtx | null = useMemo(
+    () => (sc ? { sc, update, checkpoint, assetUrl, upload, test, select: setSection } : null),
+    [sc, update, checkpoint, assetUrl, upload, test],
+  );
+  const warnings = useMemo(() => (sc ? lint(sc) : {}), [sc]);
+
+  if (error?.status === 401) return <LoginGate message={error.message} onDone={load} />;
+  if (error)
+    return (
+      <div className="join-page">
+        <div className="card join-card">
+          <h2>シナリオを開けませんでした</h2>
+          <p className="muted">{error.message}</p>
+          <a className="btn" href="/">
+            トップへ
+          </a>
+        </div>
+      </div>
+    );
+  if (!sc || !ctx) return <div className="join-page empty">読み込み中…</div>;
+
+  const addPhase = (kind: PhaseKind) => {
+    const p = createPhase(kind);
+    const curIdx = section.startsWith('phase:') ? sc.phases.findIndex((x) => `phase:${x.id}` === section) : -1;
+    update((d) => d.phases.splice(curIdx >= 0 ? curIdx + 1 : d.phases.length, 0, p));
+    setSection(`phase:${p.id}`);
+  };
+  const movePhase = (from: number, to: number) => {
+    if (from === to) return;
+    update((d) => {
+      const [p] = d.phases.splice(from, 1);
+      d.phases.splice(to, 0, p);
+    });
+  };
+  const dupPhase = (i: number) => {
+    const src = sc.phases[i];
+    const copy: Phase = { ...structuredClone(src), id: newId('ph'), name: `${src.name}（コピー）` };
+    if (copy.screen) copy.screen.elements = copy.screen.elements.map((el) => ({ ...el, id: newId('el') }));
+    update((d) => d.phases.splice(i + 1, 0, copy));
+    setSection(`phase:${copy.id}`);
+  };
+  const delPhase = (i: number) => {
+    const p = sc.phases[i];
+    if (!confirm(`フェーズ「${p.name}」を削除しますか？`)) return;
+    update((d) => d.phases.splice(i, 1));
+    const nb = sc.phases[i + 1] ?? sc.phases[i - 1];
+    setSection(nb && nb.id !== p.id ? `phase:${nb.id}` : 'meta');
+  };
+
+  const exportJson = async (withAssets: boolean) => {
+    if (saveState !== 'saved' && !(await saveNow())) return;
+    const res = await fetch(`/api/scenarios/${id}/export${withAssets ? '?assets=1' : ''}`, { headers: { 'x-editor-key': getEditorKey() } });
+    if (!res.ok) return toast('書き出しに失敗しました', 'error');
+    download(`${sc.meta.title || id}${withAssets ? '_素材込み' : ''}.json`, await res.blob());
+  };
+
+  const importReplace = async (file: File) => {
+    try {
+      const json = JSON.parse(await file.text()) as Scenario;
+      if (!json || !Array.isArray(json.phases) || !json.meta) throw new Error('シナリオのJSONではないようです');
+      if (!confirm('今のシナリオの内容を、このJSONの内容で置き換えます（素材は置き換わりません）。よろしいですか？')) return;
+      update((d) => {
+        const keepAssets = d.assets;
+        Object.assign(d, json, { id: d.id, assets: keepAssets });
+      });
+      toast('読み込みました（元に戻す ↶ で取り消せます）', 'success');
+    } catch (e) {
+      toast(`読み込めませんでした：${(e as Error).message}`, 'error');
+    }
+  };
+
+  const navItem = (key: string, label: string, count?: number) => (
+    <button className={cx('ed-nav-item', section === key && 'active')} onClick={() => setSection(key)}>
+      {label}
+      {count != null && <span className="ed-nav-count">{count}</span>}
+    </button>
+  );
+
+  const phaseId = section.startsWith('phase:') ? section.slice(6) : null;
+  const totalWarn = Object.values(warnings).reduce((s, w) => s + w.length, 0);
+
+  return (
+    <EdContext.Provider value={ctx}>
+      <div className="editor">
+        <header className="ed-top">
+          <Logo />
+          <span className="faint">エディター</span>
+          <span className="ed-title ellipsis" style={{ maxWidth: 300 }}>
+            {sc.meta.title || '（無題）'}
+          </span>
+          <span className="save-state" title={saveError ?? undefined}>
+            <span className={cx('dot', saveState === 'saved' && 'dot-on')} style={saveState === 'error' ? { background: 'var(--danger)' } : undefined} />
+            {saveState === 'saved' ? '保存済み' : saveState === 'saving' ? '保存中…' : saveState === 'dirty' ? '未保存' : '保存できません'}
+          </span>
+          {saveState === 'error' && saveError && (
+            <span className="small" style={{ color: '#ff9a9a', whiteSpace: 'pre-line', maxWidth: 380 }}>
+              {saveError.split('\n').slice(0, 3).join(' / ')}
+            </span>
+          )}
+          <span className="spacer" />
+          <button className="icon-btn" title="元に戻す（Ctrl+Z）" disabled={!past.current.length} onClick={() => (undo(), rerender((x) => x + 1))}>
+            ↶
+          </button>
+          <button className="icon-btn" title="やり直す（Ctrl+Y）" disabled={!future.current.length} onClick={() => (redo(), rerender((x) => x + 1))}>
+            ↷
+          </button>
+          <button className="btn btn-sm" onClick={() => setHistoryOpen(true)}>
+            保存履歴
+          </button>
+          <button className="btn btn-sm" onClick={() => importRef.current?.click()}>
+            JSON読込
+          </button>
+          <input
+            ref={importRef}
+            type="file"
+            hidden
+            accept=".json,application/json"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void importReplace(f);
+              e.target.value = '';
+            }}
+          />
+          <button className="btn btn-sm" onClick={() => void exportJson(false)} title="素材を含まない軽いJSON">
+            JSON書き出し
+          </button>
+          <button className="btn btn-sm" onClick={() => void exportJson(true)} title="画像・音声も含めたJSON（別のPCに移すとき）">
+            素材込みで書き出し
+          </button>
+          <button className="btn btn-sm btn-primary" onClick={() => void test()}>
+            ▶ テストプレイ
+          </button>
+        </header>
+        <div className="ed-body">
+          <nav className="ed-nav">
+            {navItem('meta', '⚙ シナリオの設定')}
+            {navItem('chars', '🎭 キャラクター', sc.characters.length)}
+            {navItem('items', '📦 情報・アイテム', sc.items.length)}
+            {navItem('assets', '🖼 素材', sc.assets.length)}
+            {navItem('vars', '🔢 変数・フラグ', sc.variables.length)}
+            <div className="ed-nav-h">
+              フェーズ（{sc.phases.length}）
+              {totalWarn > 0 && (
+                <span className="badge badge-yellow" style={{ marginLeft: 6 }} title="フェーズ名の横の⚠にマウスを乗せると内容が見られます">
+                  ⚠ {totalWarn}
+                </span>
+              )}
+            </div>
+            {sc.phases.map((p, i) => {
+              const w = warnings[p.id];
+              const active = phaseId === p.id;
+              return (
+                <div key={p.id}>
+                  <button
+                    className={cx('phase-item', active && 'active', dragOver === i && 'drag-over')}
+                    draggable
+                    onDragStart={() => (dragFrom.current = i)}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragOver(i);
+                    }}
+                    onDragLeave={() => setDragOver((x) => (x === i ? null : x))}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (dragFrom.current != null) movePhase(dragFrom.current, i);
+                      dragFrom.current = null;
+                      setDragOver(null);
+                    }}
+                    onClick={() => setSection(`phase:${p.id}`)}
+                  >
+                    <span className="phase-num">{String(i + 1).padStart(2, '0')}</span>
+                    <span className="grow" style={{ minWidth: 0 }}>
+                      <div className="phase-name ellipsis">
+                        {PHASE_KIND_ICON[p.kind]} {p.name}
+                        {p.isEnding ? ' 🏁' : ''}
+                      </div>
+                      <div className="phase-sub ellipsis">
+                        {PHASE_KIND_LABEL[p.kind]} → {nextLabel(sc, p)}
+                        {p.timer ? ` ・⏱${Math.round(p.timer / 60)}分` : ''}
+                      </div>
+                    </span>
+                    {w && (
+                      <span className="badge badge-yellow" title={w.join('\n')}>
+                        ⚠{w.length}
+                      </span>
+                    )}
+                  </button>
+                  {active && (
+                    <div className="row" style={{ gap: 2, padding: '2px 0 6px 34px' }}>
+                      <button className="icon-btn" title="上へ" disabled={i === 0} onClick={() => movePhase(i, i - 1)}>
+                        ↑
+                      </button>
+                      <button className="icon-btn" title="下へ" disabled={i === sc.phases.length - 1} onClick={() => movePhase(i, i + 1)}>
+                        ↓
+                      </button>
+                      <button className="icon-btn" title="複製" onClick={() => dupPhase(i)}>
+                        ⧉
+                      </button>
+                      <button className="icon-btn" title="削除" onClick={() => delPhase(i)}>
+                        🗑
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            <select
+              className="select select-sm mt"
+              value=""
+              onChange={(e) => {
+                if (e.target.value) addPhase(e.target.value as PhaseKind);
+              }}
+            >
+              <option value="">＋ フェーズを追加…</option>
+              {(Object.keys(PHASE_KIND_LABEL) as PhaseKind[]).map((k) => (
+                <option key={k} value={k}>
+                  {PHASE_KIND_ICON[k]} {PHASE_KIND_LABEL[k]}
+                </option>
+              ))}
+            </select>
+          </nav>
+          <main className="ed-main">
+            {section === 'meta' && <MetaEditor />}
+            {section === 'chars' && <CharactersEditor />}
+            {section === 'items' && <ItemsEditor />}
+            {section === 'assets' && <AssetsEditor />}
+            {section === 'vars' && <VariablesEditor />}
+            {phaseId && (
+              <>
+                {warnings[phaseId] && (
+                  <div className="notice notice-warn" style={{ margin: '14px 22px 0' }}>
+                    {warnings[phaseId].slice(0, 6).map((w, i) => (
+                      <div key={i}>⚠ {w}</div>
+                    ))}
+                  </div>
+                )}
+                <PhaseEditor key={phaseId} phaseId={phaseId} />
+              </>
+            )}
+          </main>
+        </div>
+        {historyOpen && (
+          <HistoryModal
+            id={id}
+            saveNow={saveNow}
+            onClose={() => setHistoryOpen(false)}
+            onRestored={(s, urls) => {
+              checkpoint();
+              scRef.current = s;
+              setSc(s);
+              setAssetUrls(urls);
+              setSaveState('saved');
+            }}
+          />
+        )}
+      </div>
+    </EdContext.Provider>
+  );
+}

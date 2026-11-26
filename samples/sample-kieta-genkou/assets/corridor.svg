@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900">
+<defs>
+<linearGradient id="w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9dcc6"/><stop offset="1" stop-color="#cdb895"/></linearGradient>
+<linearGradient id="f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8f6b4a"/><stop offset="1" stop-color="#4f3826"/></linearGradient>
+<linearGradient id="s" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff9a55"/><stop offset="1" stop-color="#ffd59a"/></linearGradient>
+</defs>
+<rect width="1600" height="900" fill="#d9c7a7"/>
+<polygon points="0,0 1600,0 980,320 620,320" fill="#efe6d6"/>
+<polygon points="0,0 620,320 620,560 0,900" fill="url(#w)"/>
+<polygon points="1600,0 980,320 980,560 1600,900" fill="url(#w)"/>
+<polygon points="0,900 620,560 980,560 1600,900" fill="url(#f)"/>
+<rect x="620" y="320" width="360" height="240" fill="#cbb48f"/>
+<rect x="700" y="360" width="200" height="150" fill="url(#s)" opacity="0.9"/>
+<polygon points="40,60.64516129032258 180,132.90322580645162 180,318 40,261" fill="url(#s)" opacity="0.92" stroke="#9c8463" stroke-width="6"/>
+<polygon points="230,158.70967741935485 370,230.96774193548387 370,422.5 230,365.5" fill="url(#s)" opacity="0.92" stroke="#9c8463" stroke-width="6"/>
+<polygon points="420,256.7741935483871 560,329.0322580645161 560,527 420,470" fill="url(#s)" opacity="0.92" stroke="#9c8463" stroke-width="6"/>
+<polygon points="260,900 390,900 440,830 320,830" fill="#ffb86b" opacity="0.28"/>
+<polygon points="450,810 580,810 630,740 510,740" fill="#ffb86b" opacity="0.28"/>
+<polygon points="640,720 770,720 820,650 700,650" fill="#ffb86b" opacity="0.28"/>
+<polygon points="1560,90.64516129032258 1410,168.06451612903226 1410,796.5 1560,879" fill="#8b5e3c" stroke="#5e3d24" stroke-width="6"/>
+<polygon points="1300,224.83870967741936 1150,302.258064516129 1150,653.5 1300,736" fill="#8b5e3c" stroke="#5e3d24" stroke-width="6"/>
+<rect x="1250" y="210" width="110" height="34" rx="4" fill="#fffaf0" stroke="#5e3d24" stroke-width="3" transform="skewY(-27) translate(0 640)"/>
+<rect x="720" y="40" width="160" height="14" rx="6" fill="#fff8e1" opacity="0.85" transform="translate(0 0)"/><rect x="660" y="110" width="280" height="14" rx="6" fill="#fff8e1" opacity="0.85" transform="translate(0 0)"/><rect x="600" y="180" width="400" height="14" rx="6" fill="#fff8e1" opacity="0.85" transform="translate(0 0)"/><rect x="540" y="250" width="520" height="14" rx="6" fill="#fff8e1" opacity="0.85" transform="translate(0 0)"/>
+</svg>
