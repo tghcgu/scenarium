@@ -175,8 +175,24 @@ export async function setupChannels(env: Env, room: Room) {
   }
   // 場所ごとのボイス（画面で場所を移動すると、ここへ自動で移動する）
   dl.locVoice ??= {};
+  const gms = room.d.members.filter((m) => m.role === 'gm' && m.discordId && !m.virtual);
   for (const loc of (sc.locations ?? []).filter((l) => l.voice !== false)) {
-    const vc = await dapi<{ id: string }>(env, 'POST', `/guilds/${dl.guildId}/channels`, { name: `📍 ${loc.name}`.slice(0, 100), type: 2, parent_id: category.id }, reason);
+    const vc = await dapi<{ id: string }>(
+      env,
+      'POST',
+      `/guilds/${dl.guildId}/channels`,
+      {
+        name: `📍 ${loc.name}`.slice(0, 100),
+        type: 2,
+        parent_id: category.id,
+        permission_overwrites: [
+          { id: dl.guildId, type: 0, deny: bits(P.VIEW) },
+          { id: botId, type: 1, allow: bits(P.VIEW, P.CONNECT, P.SPEAK, P.MOVE, P.MANAGE_CHANNELS) },
+          ...gms.map((g) => ({ id: g.discordId!, type: 1, allow: bits(P.VIEW, P.CONNECT, P.SPEAK) })),
+        ],
+      },
+      reason,
+    );
     dl.locVoice[loc.id] = vc.id;
     dl.created.push(vc.id);
   }
@@ -302,6 +318,8 @@ export async function voiceMove(env: Env, room: Room, mode: 'main' | 'private'):
     } catch {
       skipped++;
     }
+    const locCh = m.location ? dl.locVoice?.[m.location] : undefined;
+    if (locCh && m.role !== 'gm') await dapi(env, 'DELETE', `/channels/${locCh}/permissions/${m.discordId}`, undefined, '謎卓：フェーズの移動').catch(() => {});
   }
   return `${moved}人を移動しました${skipped ? `（${skipped}人はボイス未接続か、移動できませんでした）` : ''}`;
 }
@@ -352,11 +370,15 @@ export async function processEvents(env: Env, origin: string, room: Room, events
             const ch = dl.locVoice?.[mv.location];
             const m = room.member(mv.memberId);
             if (!ch || !m?.discordId || m.virtual) continue;
+            const isGm = m.role === 'gm';
+            if (!isGm) await dapi(env, 'PUT', `/channels/${ch}/permissions/${m.discordId}`, { type: 1, allow: bits(P.VIEW, P.CONNECT, P.SPEAK) }, '謎卓：場所の移動').catch(() => {});
             try {
               await dapi(env, 'PATCH', `/guilds/${dl.guildId}/members/${m.discordId}`, { channel_id: ch }, '謎卓：場所の移動');
             } catch (e) {
               if (e instanceof DiscordApiError && e.code === 40032) notInVoice.push(m.id);
             }
+            const prev = mv.from && mv.from !== mv.location ? dl.locVoice?.[mv.from] : undefined;
+            if (prev && !isGm) await dapi(env, 'DELETE', `/channels/${prev}/permissions/${m.discordId}`, undefined, '謎卓：場所の移動').catch(() => {});
           }
           break;
         }

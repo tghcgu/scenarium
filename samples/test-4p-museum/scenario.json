@@ -1,0 +1,1385 @@
+{
+  "format": "nazotaku/1",
+  "id": "test-4p-museum",
+  "updatedAt": 1795782272082,
+  "meta": {
+    "title": "【テスト】真夜中の美術館",
+    "shortTitle": "真夜中の美術館",
+    "hashtag": "#謎卓テスト",
+    "description": "探索と移動をたっぷり試すためのテスト用シナリオ。停電で閉じ込められた真夜中の美術館。11の部屋を行き来して、非常口の暗証番号を探そう。部屋を移動すると、Discordのボイスも自動でその部屋へ。同じ部屋にいる人とだけ話せます。\n（4人用・約30分・協力型・GMなしでも遊べます）",
+    "author": "謎卓テスト",
+    "playersMin": 4,
+    "playersMax": 4,
+    "durationMin": 30,
+    "gmMode": "both",
+    "cover": "as_title"
+  },
+  "look": {
+    "titleBg": "as_title",
+    "accent": "#c8a03c",
+    "font": "mincho",
+    "textWindow": "dark"
+  },
+  "assets": [
+    {
+      "id": "as_title",
+      "name": "タイトル",
+      "kind": "image",
+      "file": "assets/title.svg"
+    },
+    {
+      "id": "as_entrance",
+      "name": "エントランス",
+      "kind": "image",
+      "file": "assets/entrance.svg"
+    },
+    {
+      "id": "as_east",
+      "name": "東の回廊",
+      "kind": "image",
+      "file": "assets/east.svg"
+    },
+    {
+      "id": "as_west",
+      "name": "西の回廊",
+      "kind": "image",
+      "file": "assets/west.svg"
+    },
+    {
+      "id": "as_paint",
+      "name": "絵画の間",
+      "kind": "image",
+      "file": "assets/paint.svg"
+    },
+    {
+      "id": "as_sculpt",
+      "name": "彫刻の間",
+      "kind": "image",
+      "file": "assets/sculpt.svg"
+    },
+    {
+      "id": "as_storage",
+      "name": "倉庫",
+      "kind": "image",
+      "file": "assets/storage.svg"
+    },
+    {
+      "id": "as_ancient",
+      "name": "古代の間",
+      "kind": "image",
+      "file": "assets/ancient.svg"
+    },
+    {
+      "id": "as_jewel",
+      "name": "宝石の間",
+      "kind": "image",
+      "file": "assets/jewel.svg"
+    },
+    {
+      "id": "as_security",
+      "name": "警備室",
+      "kind": "image",
+      "file": "assets/security.svg"
+    },
+    {
+      "id": "as_director",
+      "name": "館長室",
+      "kind": "image",
+      "file": "assets/director.svg"
+    },
+    {
+      "id": "as_basement",
+      "name": "地下収蔵庫",
+      "kind": "image",
+      "file": "assets/basement.svg"
+    },
+    {
+      "id": "as_guard",
+      "name": "マモル",
+      "kind": "image",
+      "file": "assets/guard.svg"
+    },
+    {
+      "id": "as_curator",
+      "name": "アヤ",
+      "kind": "image",
+      "file": "assets/curator.svg"
+    },
+    {
+      "id": "as_cleaner",
+      "name": "タケシ",
+      "kind": "image",
+      "file": "assets/cleaner.svg"
+    },
+    {
+      "id": "as_visitor",
+      "name": "リン",
+      "kind": "image",
+      "file": "assets/visitor.svg"
+    }
+  ],
+  "characters": [
+    {
+      "id": "c_guard",
+      "name": "鷹野 マモル",
+      "kana": "たかの まもる",
+      "aliases": [
+        "マモル",
+        "鷹野"
+      ],
+      "color": "#74c0fc",
+      "portrait": "as_guard",
+      "playable": true,
+      "profile": "美術館の夜間警備員。体力には自信がある。",
+      "handout": "あなたは**鷹野マモル**。美術館の夜間警備員。\n\n## あなたにできること\n- **警備室**に、カードなしで入れる（エントランスにあなた専用の扉があります）\n- 警備室の机には、たしか**懐中電灯**がしまってある\n\n## 知っていること\n非常口は、停電すると**4けたの暗証番号**でしか開かない。番号は、館長がどこかにメモを分けて隠しているらしい。",
+      "goals": "1. 全員で非常口から脱出する\n2. 懐中電灯を必要な人に渡す"
+    },
+    {
+      "id": "c_curator",
+      "name": "月城 アヤ",
+      "kana": "つきしろ あや",
+      "aliases": [
+        "アヤ",
+        "月城"
+      ],
+      "color": "#e599f7",
+      "portrait": "as_curator",
+      "playable": true,
+      "profile": "美術館の学芸員。展示品のことなら何でも知っている。",
+      "handout": "あなたは**月城アヤ**。美術館の学芸員。\n\n## あなたにできること\n- **絵画の間**の、大きな絵の**額縁の裏**を調べられる（あなたにしか見えません）\n\n## 知っていること\n宝石の間のショーケースには、館長室の鍵が保管されている。宝石の間の鍵は、倉庫のどこかにあるはず。",
+      "goals": "1. 全員で非常口から脱出する\n2. 額縁の裏を調べる"
+    },
+    {
+      "id": "c_cleaner",
+      "name": "森 タケシ",
+      "kana": "もり たけし",
+      "aliases": [
+        "タケシ",
+        "森"
+      ],
+      "color": "#8ce99a",
+      "portrait": "as_cleaner",
+      "playable": true,
+      "profile": "夜間清掃のスタッフ。館内の隅々まで知っている。",
+      "handout": "あなたは**森タケシ**。夜間清掃のスタッフ。\n\n## あなたにできること\n- **倉庫**の**清掃用具入れ**を調べられる（あなたにしか見えません）\n\n## 知っていること\n倉庫は真っ暗で、**懐中電灯**がないと入れない。\n館長室の本棚を掃除したとき、棚の奥が妙に軽かった気がする。",
+      "goals": "1. 全員で非常口から脱出する\n2. 清掃用具入れを調べる"
+    },
+    {
+      "id": "c_visitor",
+      "name": "花岡 リン",
+      "kana": "はなおか りん",
+      "aliases": [
+        "リン",
+        "花岡"
+      ],
+      "color": "#ffc078",
+      "portrait": "as_visitor",
+      "playable": true,
+      "profile": "閉館まで残っていた見学者。考古学を学ぶ大学生。",
+      "handout": "あなたは**花岡リン**。考古学を学ぶ大学生。閉館まで夢中で見学していたら、閉じ込められてしまった。\n\n## あなたにできること\n- **古代の間**の**碑文**が読める（あなたにしか見えません）\n\n## 知っていること\n彫刻の間の台座の下に、誰かがカードのような物を落としていくのを見た。",
+      "goals": "1. 全員で非常口から脱出する\n2. 碑文を読み解く"
+    }
+  ],
+  "items": [
+    {
+      "id": "i_flashlight",
+      "name": "懐中電灯",
+      "kind": "item",
+      "text": "警備室の懐中電灯。これがあれば暗い倉庫にも入れる。持っている人だけが倉庫に入れます（「資料」から渡せます）。"
+    },
+    {
+      "id": "i_idcard",
+      "name": "IDカード",
+      "kind": "item",
+      "text": "警備室のカードキー。これを持っていれば、警備員でなくても警備室に入れる。"
+    },
+    {
+      "id": "i_jewelkey",
+      "name": "宝石の間の鍵",
+      "kind": "item",
+      "text": "宝石の間の扉の鍵。持っている人だけが宝石の間に入れます。"
+    },
+    {
+      "id": "i_dirkey",
+      "name": "館長室の鍵",
+      "kind": "item",
+      "text": "館長室の扉の鍵。持っている人だけが館長室に入れます。"
+    },
+    {
+      "id": "i_mapnote",
+      "name": "清掃員のメモ",
+      "kind": "info",
+      "text": "清掃用具入れに貼ってあった、古いメモ。\n\n「館長室の本棚、奥に隠し階段あり。掃除のときは本を戻すこと」"
+    },
+    {
+      "id": "i_codeA",
+      "name": "額縁の裏のメモ",
+      "kind": "material",
+      "text": "額縁の裏に貼られていたメモ。\n\n「非常口の番号　はじめの2けた　**27**」"
+    },
+    {
+      "id": "i_codeB",
+      "name": "碑文の写し",
+      "kind": "material",
+      "text": "古代の文字で書かれた碑文。リンが読み解いた。\n\n「三つめの数は、四つの星」\n\nつまり、3けためは **4**。"
+    },
+    {
+      "id": "i_codeC",
+      "name": "金庫の中の紙",
+      "kind": "material",
+      "text": "地下収蔵庫の金庫に入っていた紙。\n\n「最後の数は、ひとつの月」\n\nつまり、最後の数字は **1**。"
+    }
+  ],
+  "variables": [
+    {
+      "id": "v_stairs",
+      "name": "隠し階段",
+      "type": "flag",
+      "initial": false,
+      "perCharacter": false,
+      "visible": false
+    }
+  ],
+  "phases": [
+    {
+      "id": "ph_intro",
+      "name": "はじめに",
+      "kind": "script",
+      "advance": "gm",
+      "narrator": "anyone",
+      "next": {
+        "type": "next"
+      },
+      "body": "@背景 タイトル\n# テスト用シナリオ（4人用・探索）\nこれは、探索と移動をたっぷり試すためのテスト用シナリオです。\n部屋を移動すると、Discordのボイスも自動でその部屋へ移ります。話せるのは、同じ部屋にいる人とだけです。\n鍵やアイテムを持っている人だけが入れる部屋があります。アイテムは、画面右上の「資料」から渡せます。\n非常口の4けたの暗証番号を見つけて、全員で脱出しましょう。"
+    },
+    {
+      "id": "ph_select",
+      "name": "キャラクター選択",
+      "kind": "charSelect",
+      "advance": "auto",
+      "next": {
+        "type": "next"
+      },
+      "body": "演じるキャラクターを選んでください。全員が選ぶと次に進みます。\n（キャラクターの紹介は、画面右上の「キャラ」でも読めます）"
+    },
+    {
+      "id": "ph_opening",
+      "name": "オープニング",
+      "kind": "script",
+      "advance": "gm",
+      "narrator": "char",
+      "narratorChar": "c_guard",
+      "next": {
+        "type": "next"
+      },
+      "discord": {
+        "voice": "main",
+        "mute": "keep"
+      },
+      "body": "@背景 エントランス\n# 午前0時、停電\n// ここから先の地の文は、マモルのPLが読みます（フェーズの設定）\n閉館後の美術館。突然の停電で、館内の明かりがすべて消えた。\n非常灯の緑の光の中、エントランスに4人が集まっていた。\n@立ち絵 マモル 中央\nマモル「非常口は、停電すると暗証番号でしか開きません。番号は……館長しか知らないはずです。」\n@読み手 アヤ\n// ここからはアヤのPLが読みます\n館長は、大切な番号をいくつかに分けて、館内に隠す癖があった。\n@立ち絵 アヤ 左\nアヤ「館長らしいわね。展示室のどこかに、番号のヒントがあるはずよ。」\n@立ち絵 タケシ 右\nタケシ「館内なら隅々まで知ってるぜ。手分けして探そう。」\n@読み手 リン\n// ここからはリンのPLが読みます\n@退場 全員\n@立ち絵 リン 中央\nリン「は、はい！　わたしも手伝います……！」\nこうして4人は、真夜中の美術館の探索を始めた。\n@退場 全員\n@読み手 誰でも\n// ここからは誰が読んでもかまいません\n同じ部屋にいる人とだけ話せます。見つけた手がかりは、集まって伝え合いましょう。",
+      "guide": "地の文の読み手が、マモル → アヤ → リン → 誰でも と変わります。"
+    },
+    {
+      "id": "ph_ho",
+      "name": "HO読み込み",
+      "kind": "handout",
+      "advance": "ready",
+      "timer": 120,
+      "next": {
+        "type": "next"
+      },
+      "discord": {
+        "voice": "private",
+        "mute": "keep",
+        "message": "HO読み込みの時間です。キャラ別の個室ボイスに移動します。"
+      },
+      "body": "自分のHO（ハンドアウト）を読んでください。あなたにしかできないことが書いてあります。読み終わったら「準備完了」を押します。"
+    },
+    {
+      "id": "ph_explore",
+      "name": "探索",
+      "kind": "explore",
+      "advance": "timer",
+      "timer": 1200,
+      "next": {
+        "type": "goto",
+        "phase": "ph_end_bad"
+      },
+      "explore": {
+        "locations": [],
+        "start": "loc_entrance",
+        "menu": false,
+        "showOthers": true
+      },
+      "body": "20分以内に、非常口の4けたの暗証番号を見つけて、エントランスの非常口に入力しよう。部屋を移動すると、Discordのボイスもその部屋に移ります。",
+      "guide": "答えは 2741。27＝絵画の間・額縁の裏（アヤだけ）／4＝古代の間・碑文（リンだけ）／1＝地下収蔵庫の金庫。地下へは：彫刻の間でIDカード→警備室で懐中電灯→倉庫で宝石の間の鍵→宝石の間で館長室の鍵→館長室の本棚で隠し階段。時間切れで「閉じ込められた」エンディング。"
+    },
+    {
+      "id": "ph_end_true",
+      "name": "エンディング：脱出成功",
+      "kind": "script",
+      "advance": "gm",
+      "narrator": "anyone",
+      "isEnding": true,
+      "endingName": "脱出成功",
+      "next": {
+        "type": "goto",
+        "phase": "ph_after"
+      },
+      "body": "@背景 タイトル\n# エンディング「脱出成功」\nピッ、と短い音がして、非常口の扉が開いた。\n夜風の中、4人は顔を見合わせて笑った。\n……地下収蔵庫の奥で見たものについては、まだ誰も話そうとしなかった。"
+    },
+    {
+      "id": "ph_end_bad",
+      "name": "エンディング：閉じ込められた",
+      "kind": "script",
+      "advance": "gm",
+      "narrator": "anyone",
+      "isEnding": true,
+      "endingName": "閉じ込められた",
+      "next": {
+        "type": "goto",
+        "phase": "ph_after"
+      },
+      "body": "@背景 エントランス\n# エンディング「閉じ込められた」\n時間切れ。非常灯の電池も切れ、館内は完全な闇に包まれた。\n4人が外に出られたのは、翌朝、出勤してきた館長に見つけられてからだった。"
+    },
+    {
+      "id": "ph_after",
+      "name": "感想戦",
+      "kind": "free",
+      "advance": "gm",
+      "next": {
+        "type": "end"
+      },
+      "discord": {
+        "voice": "main",
+        "mute": "none"
+      },
+      "body": "おつかれさまでした！　感想戦です。\n全員が「準備完了」を押すと（GMありの卓ではGMが進めると）、エンドカードが表示されます。"
+    }
+  ],
+  "locations": [
+    {
+      "id": "loc_entrance",
+      "name": "エントランス",
+      "description": "東の回廊・西の回廊・警備室へ行けます。非常口はここ。",
+      "voice": true,
+      "screen": {
+        "background": "as_entrance",
+        "elements": [
+          {
+            "id": "el_go_east",
+            "type": "button",
+            "name": "東の回廊へ",
+            "x": 3,
+            "y": 22,
+            "w": 26,
+            "h": 13,
+            "label": "東の回廊へ",
+            "sub": "移動する",
+            "style": {
+              "bg": "#3d4f6a",
+              "fg": "#ffffff",
+              "size": 3.8,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_east",
+                "who": "actor"
+              }
+            ]
+          },
+          {
+            "id": "el_go_west",
+            "type": "button",
+            "name": "西の回廊へ",
+            "x": 37,
+            "y": 22,
+            "w": 26,
+            "h": 13,
+            "label": "西の回廊へ",
+            "sub": "移動する",
+            "style": {
+              "bg": "#6a5a3d",
+              "fg": "#ffffff",
+              "size": 3.8,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_west",
+                "who": "actor"
+              }
+            ]
+          },
+          {
+            "id": "el_go_security_guard",
+            "type": "button",
+            "name": "警備室へ",
+            "x": 71,
+            "y": 22,
+            "w": 26,
+            "h": 13,
+            "label": "警備室へ",
+            "sub": "警備員の扉",
+            "style": {
+              "bg": "#2e3a52",
+              "fg": "#ffffff",
+              "size": 3.8,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_security",
+                "who": "actor"
+              }
+            ],
+            "visibleTo": [
+              "c_guard"
+            ]
+          },
+          {
+            "id": "el_go_security",
+            "type": "button",
+            "name": "警備室の扉",
+            "x": 71,
+            "y": 22,
+            "w": 26,
+            "h": 13,
+            "label": "警備室の扉",
+            "sub": "カードキーが必要",
+            "style": {
+              "bg": "#2e3a52",
+              "fg": "#ffffff",
+              "size": 3.8,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "if",
+                "cond": {
+                  "op": "has",
+                  "item": "i_idcard",
+                  "char": "actor"
+                },
+                "then": [
+                  {
+                    "do": "move",
+                    "location": "loc_security",
+                    "who": "actor"
+                  }
+                ],
+                "else": [
+                  {
+                    "do": "show",
+                    "to": "actor",
+                    "title": "警備室の扉",
+                    "text": "カードキーがないと開かない。（IDカードを持っている人だけが入れます）"
+                  }
+                ]
+              }
+            ],
+            "visibleTo": [
+              "c_curator",
+              "c_cleaner",
+              "c_visitor"
+            ]
+          },
+          {
+            "id": "el_exit_code",
+            "type": "input",
+            "name": "非常口の暗証番号",
+            "x": 30,
+            "y": 72,
+            "w": 40,
+            "h": 10,
+            "label": "非常口の暗証番号（4けた）",
+            "answers": [
+              "2741"
+            ],
+            "once": "global",
+            "onClick": [
+              {
+                "do": "goto",
+                "phase": "ph_end_true"
+              }
+            ],
+            "onWrong": [
+              {
+                "do": "show",
+                "to": "actor",
+                "title": "非常口",
+                "text": "ブーッ、とブザーが鳴った。番号がちがうようだ。"
+              }
+            ],
+            "style": {
+              "bg": "#1c1c1e",
+              "fg": "#ffffff",
+              "size": 3.2,
+              "radius": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "loc_east",
+      "name": "東の回廊",
+      "description": "絵画の間・彫刻の間・倉庫・館長室へ続いている。",
+      "voice": true,
+      "screen": {
+        "background": "as_east",
+        "elements": [
+          {
+            "id": "el_go_paint",
+            "type": "button",
+            "name": "絵画の間へ",
+            "x": 3,
+            "y": 22,
+            "w": 22,
+            "h": 13,
+            "label": "絵画の間へ",
+            "sub": "移動する",
+            "style": {
+              "bg": "#6a3a3a",
+              "fg": "#ffffff",
+              "size": 3.8,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_paint",
+                "who": "actor"
+              }
+            ]
+          },
+          {
+            "id": "el_go_sculpt",
+            "type": "button",
+            "name": "彫刻の間へ",
+            "x": 27,
+            "y": 22,
+            "w": 22,
+            "h": 13,
+            "label": "彫刻の間へ",
+            "sub": "移動する",
+            "style": {
+              "bg": "#5a5a52",
+              "fg": "#ffffff",
+              "size": 3.8,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_sculpt",
+                "who": "actor"
+              }
+            ]
+          },
+          {
+            "id": "el_go_storage",
+            "type": "button",
+            "name": "倉庫へ",
+            "x": 51,
+            "y": 22,
+            "w": 22,
+            "h": 13,
+            "label": "倉庫へ",
+            "sub": "真っ暗",
+            "style": {
+              "bg": "#2a2c30",
+              "fg": "#ffffff",
+              "size": 3.8,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "if",
+                "cond": {
+                  "op": "has",
+                  "item": "i_flashlight",
+                  "char": "actor"
+                },
+                "then": [
+                  {
+                    "do": "move",
+                    "location": "loc_storage",
+                    "who": "actor"
+                  }
+                ],
+                "else": [
+                  {
+                    "do": "show",
+                    "to": "actor",
+                    "title": "倉庫",
+                    "text": "中は真っ暗で、何も見えない。（懐中電灯を持っている人だけが入れます）"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "el_go_director",
+            "type": "button",
+            "name": "館長室へ",
+            "x": 75,
+            "y": 22,
+            "w": 22,
+            "h": 13,
+            "label": "館長室へ",
+            "sub": "鍵が必要",
+            "style": {
+              "bg": "#4a3a26",
+              "fg": "#ffffff",
+              "size": 3.8,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "if",
+                "cond": {
+                  "op": "has",
+                  "item": "i_dirkey",
+                  "char": "actor"
+                },
+                "then": [
+                  {
+                    "do": "move",
+                    "location": "loc_director",
+                    "who": "actor"
+                  }
+                ],
+                "else": [
+                  {
+                    "do": "show",
+                    "to": "actor",
+                    "title": "館長室",
+                    "text": "鍵がかかっている。（館長室の鍵を持っている人だけが入れます）"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "el_back_east",
+            "type": "button",
+            "name": "エントランスへ",
+            "x": 3,
+            "y": 85,
+            "w": 24,
+            "h": 10,
+            "label": "← エントランスへ",
+            "style": {
+              "bg": "#2e2e33",
+              "fg": "#ffffff",
+              "size": 3.2,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_entrance",
+                "who": "actor"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "loc_west",
+      "name": "西の回廊",
+      "description": "古代の間・宝石の間へ続いている。",
+      "voice": true,
+      "screen": {
+        "background": "as_west",
+        "elements": [
+          {
+            "id": "el_go_ancient",
+            "type": "button",
+            "name": "古代の間へ",
+            "x": 3,
+            "y": 22,
+            "w": 26,
+            "h": 13,
+            "label": "古代の間へ",
+            "sub": "移動する",
+            "style": {
+              "bg": "#7a6040",
+              "fg": "#ffffff",
+              "size": 3.8,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_ancient",
+                "who": "actor"
+              }
+            ]
+          },
+          {
+            "id": "el_go_jewel",
+            "type": "button",
+            "name": "宝石の間へ",
+            "x": 71,
+            "y": 22,
+            "w": 26,
+            "h": 13,
+            "label": "宝石の間へ",
+            "sub": "鍵が必要",
+            "style": {
+              "bg": "#26305a",
+              "fg": "#ffffff",
+              "size": 3.8,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "if",
+                "cond": {
+                  "op": "has",
+                  "item": "i_jewelkey",
+                  "char": "actor"
+                },
+                "then": [
+                  {
+                    "do": "move",
+                    "location": "loc_jewel",
+                    "who": "actor"
+                  }
+                ],
+                "else": [
+                  {
+                    "do": "show",
+                    "to": "actor",
+                    "title": "宝石の間",
+                    "text": "鍵がかかっている。（宝石の間の鍵を持っている人だけが入れます）"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "el_back_west",
+            "type": "button",
+            "name": "エントランスへ",
+            "x": 3,
+            "y": 85,
+            "w": 24,
+            "h": 10,
+            "label": "← エントランスへ",
+            "style": {
+              "bg": "#2e2e33",
+              "fg": "#ffffff",
+              "size": 3.2,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_entrance",
+                "who": "actor"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "loc_paint",
+      "name": "絵画の間",
+      "description": "大きな絵が何枚も飾られている。",
+      "voice": true,
+      "screen": {
+        "background": "as_paint",
+        "elements": [
+          {
+            "id": "el_bigpaint",
+            "type": "panel",
+            "name": "大きな絵",
+            "x": 9,
+            "y": 15,
+            "w": 33,
+            "h": 43,
+            "label": "大きな絵を調べる",
+            "once": "none",
+            "onClick": [
+              {
+                "do": "show",
+                "to": "actor",
+                "title": "大きな絵",
+                "text": "月夜の湖を描いた大きな絵。題名は「27番目の夜」。……額縁が、少しだけ壁から浮いている。"
+              }
+            ]
+          },
+          {
+            "id": "el_frame_back",
+            "type": "panel",
+            "name": "額縁の裏",
+            "x": 44,
+            "y": 15,
+            "w": 8,
+            "h": 43,
+            "label": "額縁の裏を調べる",
+            "gives": [
+              "i_codeA"
+            ],
+            "once": "none",
+            "onClick": [],
+            "visibleTo": [
+              "c_curator"
+            ]
+          },
+          {
+            "id": "el_back_paint",
+            "type": "button",
+            "name": "東の回廊へ",
+            "x": 3,
+            "y": 85,
+            "w": 24,
+            "h": 10,
+            "label": "← 東の回廊へ",
+            "style": {
+              "bg": "#2e2e33",
+              "fg": "#ffffff",
+              "size": 3.2,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_east",
+                "who": "actor"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "loc_sculpt",
+      "name": "彫刻の間",
+      "description": "白い彫像が三体並んでいる。",
+      "voice": true,
+      "screen": {
+        "background": "as_sculpt",
+        "elements": [
+          {
+            "id": "el_pedestal",
+            "type": "panel",
+            "name": "台座",
+            "x": 44,
+            "y": 52,
+            "w": 13,
+            "h": 20,
+            "label": "台座を調べる",
+            "gives": [
+              "i_idcard"
+            ],
+            "once": "none",
+            "onClick": []
+          },
+          {
+            "id": "el_statue",
+            "type": "panel",
+            "name": "彫像",
+            "x": 12,
+            "y": 22,
+            "w": 14,
+            "h": 32,
+            "label": "彫像を調べる",
+            "once": "none",
+            "onClick": [
+              {
+                "do": "show",
+                "to": "actor",
+                "title": "彫像",
+                "text": "女神の彫像。指先が、東の回廊の方を指している。"
+              }
+            ]
+          },
+          {
+            "id": "el_back_sculpt",
+            "type": "button",
+            "name": "東の回廊へ",
+            "x": 3,
+            "y": 85,
+            "w": 24,
+            "h": 10,
+            "label": "← 東の回廊へ",
+            "style": {
+              "bg": "#2e2e33",
+              "fg": "#ffffff",
+              "size": 3.2,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_east",
+                "who": "actor"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "loc_storage",
+      "name": "倉庫",
+      "description": "懐中電灯で照らすと、棚がずらりと並んでいる。",
+      "voice": true,
+      "screen": {
+        "background": "as_storage",
+        "elements": [
+          {
+            "id": "el_shelf",
+            "type": "panel",
+            "name": "棚",
+            "x": 34,
+            "y": 18,
+            "w": 22,
+            "h": 52,
+            "label": "棚を調べる",
+            "gives": [
+              "i_jewelkey"
+            ],
+            "once": "none",
+            "onClick": []
+          },
+          {
+            "id": "el_locker",
+            "type": "panel",
+            "name": "清掃用具入れ",
+            "x": 87,
+            "y": 40,
+            "w": 9,
+            "h": 31,
+            "label": "清掃用具入れを調べる",
+            "gives": [
+              "i_mapnote"
+            ],
+            "once": "none",
+            "onClick": [],
+            "visibleTo": [
+              "c_cleaner"
+            ]
+          },
+          {
+            "id": "el_back_storage",
+            "type": "button",
+            "name": "東の回廊へ",
+            "x": 3,
+            "y": 85,
+            "w": 24,
+            "h": 10,
+            "label": "← 東の回廊へ",
+            "style": {
+              "bg": "#2e2e33",
+              "fg": "#ffffff",
+              "size": 3.2,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_east",
+                "who": "actor"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "loc_ancient",
+      "name": "古代の間",
+      "description": "古代の石棺と、文字の刻まれた石板がある。",
+      "voice": true,
+      "screen": {
+        "background": "as_ancient",
+        "elements": [
+          {
+            "id": "el_tablet",
+            "type": "panel",
+            "name": "碑文",
+            "x": 77,
+            "y": 18,
+            "w": 17,
+            "h": 49,
+            "label": "碑文を調べる",
+            "gives": [
+              "i_codeB"
+            ],
+            "once": "none",
+            "onClick": [],
+            "visibleTo": [
+              "c_visitor"
+            ]
+          },
+          {
+            "id": "el_coffin",
+            "type": "panel",
+            "name": "石棺",
+            "x": 26,
+            "y": 46,
+            "w": 48,
+            "h": 25,
+            "label": "石棺を調べる",
+            "once": "none",
+            "onClick": [
+              {
+                "do": "show",
+                "to": "actor",
+                "title": "石棺",
+                "text": "重い石のふた。びくともしない。側面に、見たことのない文字が刻まれている。"
+              }
+            ]
+          },
+          {
+            "id": "el_back_ancient",
+            "type": "button",
+            "name": "西の回廊へ",
+            "x": 3,
+            "y": 85,
+            "w": 24,
+            "h": 10,
+            "label": "← 西の回廊へ",
+            "style": {
+              "bg": "#2e2e33",
+              "fg": "#ffffff",
+              "size": 3.2,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_west",
+                "who": "actor"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "loc_jewel",
+      "name": "宝石の間",
+      "description": "ガラスのショーケースが三つ。",
+      "voice": true,
+      "screen": {
+        "background": "as_jewel",
+        "elements": [
+          {
+            "id": "el_case",
+            "type": "panel",
+            "name": "ショーケース",
+            "x": 43,
+            "y": 27,
+            "w": 14,
+            "h": 44,
+            "label": "ショーケースを調べる",
+            "gives": [
+              "i_dirkey"
+            ],
+            "once": "none",
+            "onClick": []
+          },
+          {
+            "id": "el_back_jewel",
+            "type": "button",
+            "name": "西の回廊へ",
+            "x": 3,
+            "y": 85,
+            "w": 24,
+            "h": 10,
+            "label": "← 西の回廊へ",
+            "style": {
+              "bg": "#2e2e33",
+              "fg": "#ffffff",
+              "size": 3.2,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_west",
+                "who": "actor"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "loc_security",
+      "name": "警備室",
+      "description": "監視モニターが並んでいる。",
+      "voice": true,
+      "screen": {
+        "background": "as_security",
+        "elements": [
+          {
+            "id": "el_drawer",
+            "type": "panel",
+            "name": "机の引き出し",
+            "x": 10,
+            "y": 59,
+            "w": 47,
+            "h": 12,
+            "label": "机の引き出しを調べる",
+            "gives": [
+              "i_flashlight"
+            ],
+            "once": "none",
+            "onClick": []
+          },
+          {
+            "id": "el_monitor",
+            "type": "panel",
+            "name": "監視モニター",
+            "x": 12,
+            "y": 16,
+            "w": 36,
+            "h": 44,
+            "label": "監視モニターを調べる",
+            "once": "none",
+            "onClick": [
+              {
+                "do": "show",
+                "to": "actor",
+                "title": "監視モニター",
+                "text": "非常用電源で、館内のカメラの映像が映っている。……地下のカメラだけ、なぜか何も映らない。"
+              }
+            ]
+          },
+          {
+            "id": "el_back_security",
+            "type": "button",
+            "name": "エントランスへ",
+            "x": 3,
+            "y": 85,
+            "w": 24,
+            "h": 10,
+            "label": "← エントランスへ",
+            "style": {
+              "bg": "#2e2e33",
+              "fg": "#ffffff",
+              "size": 3.2,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_entrance",
+                "who": "actor"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "loc_director",
+      "name": "館長室",
+      "description": "大きな本棚と、館長の机。",
+      "voice": true,
+      "screen": {
+        "background": "as_director",
+        "elements": [
+          {
+            "id": "el_bookshelf",
+            "type": "panel",
+            "name": "本棚",
+            "x": 66,
+            "y": 13,
+            "w": 27,
+            "h": 58,
+            "label": "本棚を調べる",
+            "once": "none",
+            "onClick": [
+              {
+                "do": "if",
+                "cond": {
+                  "op": "var",
+                  "var": "v_stairs",
+                  "cmp": "==",
+                  "value": true
+                },
+                "then": [
+                  {
+                    "do": "show",
+                    "to": "actor",
+                    "title": "本棚",
+                    "text": "本棚の奥に、地下へ続く階段がある。"
+                  }
+                ],
+                "else": [
+                  {
+                    "do": "set",
+                    "var": "v_stairs",
+                    "value": true
+                  },
+                  {
+                    "do": "show",
+                    "to": "all",
+                    "title": "隠し階段",
+                    "text": "本を一冊抜くと、ゴゴゴ……と本棚が動き、地下へ続く階段が現れた！"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "el_desk_dir",
+            "type": "panel",
+            "name": "館長の机",
+            "x": 21,
+            "y": 52,
+            "w": 37,
+            "h": 19,
+            "label": "館長の机を調べる",
+            "once": "none",
+            "onClick": [
+              {
+                "do": "show",
+                "to": "actor",
+                "title": "館長の机",
+                "text": "日記が開いたままになっている。\n「番号は三つに分けた。絵の裏、古い石、そして地下の金庫に」"
+              }
+            ]
+          },
+          {
+            "id": "el_go_basement",
+            "type": "button",
+            "name": "地下への階段",
+            "x": 37,
+            "y": 22,
+            "w": 26,
+            "h": 13,
+            "label": "地下への階段",
+            "sub": "降りる",
+            "style": {
+              "bg": "#3a3a3e",
+              "fg": "#ffffff",
+              "size": 3.8,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_basement",
+                "who": "actor"
+              }
+            ],
+            "showIf": {
+              "op": "var",
+              "var": "v_stairs",
+              "cmp": "==",
+              "value": true
+            }
+          },
+          {
+            "id": "el_back_director",
+            "type": "button",
+            "name": "東の回廊へ",
+            "x": 3,
+            "y": 85,
+            "w": 24,
+            "h": 10,
+            "label": "← 東の回廊へ",
+            "style": {
+              "bg": "#2e2e33",
+              "fg": "#ffffff",
+              "size": 3.2,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_east",
+                "who": "actor"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "loc_basement",
+      "name": "地下収蔵庫",
+      "description": "ひんやりとした地下室。奥に金庫がある。",
+      "voice": true,
+      "screen": {
+        "background": "as_basement",
+        "elements": [
+          {
+            "id": "el_safe",
+            "type": "panel",
+            "name": "金庫",
+            "x": 40,
+            "y": 40,
+            "w": 20,
+            "h": 31,
+            "label": "金庫を調べる",
+            "gives": [
+              "i_codeC"
+            ],
+            "once": "none",
+            "onClick": []
+          },
+          {
+            "id": "el_back_basement",
+            "type": "button",
+            "name": "館長室へ",
+            "x": 3,
+            "y": 85,
+            "w": 24,
+            "h": 10,
+            "label": "← 館長室へ",
+            "style": {
+              "bg": "#2e2e33",
+              "fg": "#ffffff",
+              "size": 3.2,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_director",
+                "who": "actor"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -159,7 +159,7 @@ export type DiscordEvent =
   | { type: 'members' }
   | { type: 'reveal'; itemId: string }
   | { type: 'timer' }
-  | { type: 'moved'; moves: { memberId: string; location: string }[] };
+  | { type: 'moved'; moves: { memberId: string; location: string; from?: string }[] };
 
 export type InternalFx = FxEvent | { kind: 'item'; itemId: string; title: string; text?: string };
 
@@ -1166,14 +1166,16 @@ export class Room {
     const loc = this.locations().find((l) => l.id === locId);
     if (!loc) return;
     const moved: Member[] = [];
+    const from = new Map<string, string | undefined>();
     for (const m of targets) {
       if (m.location === locId) continue;
+      from.set(m.id, m.location);
       m.location = locId;
       moved.push(m);
     }
     if (!moved.length) return;
     this.log(moved.length === 1 ? `${this.displayName(moved[0])}が「${loc.name}」へ移動しました` : `${moved.length}人が「${loc.name}」へ移動しました`);
-    this.hooks.discord(this, { type: 'moved', moves: moved.map((m) => ({ memberId: m.id, location: locId })) });
+    this.hooks.discord(this, { type: 'moved', moves: moved.map((m) => ({ memberId: m.id, location: locId, from: from.get(m.id) })) });
     if (loc.onEnter?.length) {
       for (const m of moved) {
         this.runActions(loc.onEnter, { actorChar: m.charId, actorMember: m.id });

@@ -261,7 +261,9 @@ export function buildView(room: Room, me: Member, opts: ViewOptions): PlayView {
     !!ph &&
     meActive &&
     room.isComplete(ph) &&
-    !(ph.kind === 'script' && !d.script?.done);
+    !(ph.kind === 'script' && !d.script?.done) &&
+    // 準備完了で進むフェーズ（GMありでGMが進めるフェーズも、GMの目安として）の時だけ
+    (room.effAdvance(ph) === 'ready' || (d.mode === 'gm' && ph.advance === 'gm'));
   let canAdvance = false;
   let advanceLabel: string | undefined;
   if (d.status === 'playing' && ph) {

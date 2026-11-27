@@ -457,15 +457,16 @@ function ExploreHud({ view, act }: { view: PlayView; act: Act }) {
               VC
             </span>
           )}
-        </div>
-      )}
-      {here?.occupants && here.occupants.length > 0 && (
-        <div className="loc-occupants" title="ここにいる人">
-          {here.occupants.map((o) => (
-            <span key={o.memberId} className="loc-occ" title={o.name}>
-              {o.avatar ? <img src={o.avatar} alt="" /> : o.name.slice(0, 1)}
+          {/* ここにいる人（場所の名前の横に並べる） */}
+          {here?.occupants && here.occupants.length > 0 && (
+            <span className="loc-occupants" title="ここにいる人">
+              {here.occupants.map((o) => (
+                <span key={o.memberId} className="loc-occ" title={o.name}>
+                  {o.avatar ? <img src={o.avatar} alt="" /> : o.name.slice(0, 1)}
+                </span>
+              ))}
             </span>
-          ))}
+          )}
         </div>
       )}
       {loc?.description && descHidden !== loc.id && (
