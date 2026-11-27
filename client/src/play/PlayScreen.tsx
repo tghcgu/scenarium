@@ -1,5 +1,5 @@
 // プレイ画面の全体レイアウト
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { PlayView, TimerV } from '../../../shared/protocol';
 import { audio } from '../lib/audio';
 import type { Act, ConnStatus, PopupFx, RoomHandle } from '../lib/room';
@@ -28,28 +28,56 @@ function Timer({ timer, now }: { timer: TimerV; now: () => number }) {
   );
 }
 
-function AudioControl() {
-  const state = useSyncExternalStore(
+/** 設定：PLに見せるのは音量（BGM・効果音）と全画面表示だけ */
+function SettingsMenu() {
+  const [open, setOpen] = useState(false);
+  const [fullscreen, setFullscreen] = useState(!!document.fullscreenElement);
+  const ref = useRef<HTMLDivElement>(null);
+  useSyncExternalStore(
     (f) => audio.subscribe(f),
-    () => `${audio.muted}|${audio.volume}|${audio.unlocked}`,
+    () => `${audio.bgmVolume}|${audio.seVolume}`,
   );
-  void state;
+  useEffect(() => {
+    const onChange = () => setFullscreen(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void document.documentElement.requestFullscreen().catch(() => {});
+  };
+  const slider = (label: string, value: number, set: (v: number) => void) => (
+    <label className="settings-row">
+      <span>{label}</span>
+      <input type="range" min={0} max={1} step={0.05} value={value} onChange={(e) => set(Number(e.target.value))} />
+      <span className="settings-val">{value > 0 ? Math.round(value * 100) : 'なし'}</span>
+    </label>
+  );
   return (
-    <span className="row row-nowrap" style={{ gap: 4 }}>
-      <button className="icon-btn" title={audio.muted ? '音を出す' : 'ミュート'} onClick={() => audio.toggleMute()}>
-        {audio.muted ? '音なし' : '音あり'}
+    <div className="settings" ref={ref}>
+      <button className={cx('btn btn-sm btn-ghost', open && 'btn-on')} onClick={() => setOpen(!open)}>
+        設定
       </button>
-      <input
-        type="range"
-        min={0}
-        max={1}
-        step={0.05}
-        value={audio.volume}
-        onChange={(e) => audio.setVolume(Number(e.target.value))}
-        style={{ width: 70, accentColor: 'var(--accent)' }}
-        title="音量"
-      />
-    </span>
+      {open && (
+        <div className="settings-pop">
+          {slider('BGM', audio.bgmVolume, (v) => audio.setBgmVolume(v))}
+          {slider('効果音', audio.seVolume, (v) => audio.setSeVolume(v))}
+          {document.fullscreenEnabled && (
+            <button className="btn btn-sm btn-block" onClick={toggleFullscreen}>
+              {fullscreen ? '全画面表示をやめる' : '全画面表示'}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -78,29 +106,9 @@ function TopBar({ view, now, status }: { view: PlayView; now: () => number; stat
         </span>
         <span className="badge">{view.me.role === 'gm' ? 'GM' : view.me.role === 'spectator' ? '観戦' : view.me.host ? '進行役' : 'プレイヤー'}</span>
       </span>
-      <AudioControl />
+      <SettingsMenu />
       <span className={cx('dot', status === 'connected' && 'dot-on')} title={status === 'connected' ? '接続中' : '再接続中…'} />
     </header>
-  );
-}
-
-/** Discordの入室・退室音はBotからは消せない（各自のDiscordアプリの設定）ので、消し方を案内する */
-function VoiceSoundHelp({ onClose }: { onClose: () => void }) {
-  return (
-    <Modal open onClose={onClose} title="移動のたびに鳴る音を消すには" size="sm">
-      <p className="small">
-        ボイスチャンネルの入室・退室の音は、Discordの仕様で<b>一人ひとりのDiscordアプリの設定</b>でしか消せません（Botやサーバーの設定では消せません）。
-      </p>
-      <ol className="small" style={{ paddingLeft: 20, lineHeight: 1.8 }}>
-        <li>
-          パソコン版Discordの左下の<b>歯車（ユーザー設定）</b>を開く
-        </li>
-        <li>
-          <b>通知</b> → <b>サウンド</b>の一覧で、ユーザーの<b>参加・退出・移動</b>の音をオフにする
-        </li>
-      </ol>
-      <p className="small muted">誰かが同じ場所に来たことに気づきにくくなるので、ゲームに合わせて選んでください。</p>
-    </Modal>
   );
 }
 
@@ -108,10 +116,8 @@ function BottomBar({ view, act, setViewAs }: { view: PlayView; act: Act; setView
   const r = view.ready;
   const s = view.script;
   const discordLinked = !!view.room.discord?.linked;
-  const [soundHelp, setSoundHelp] = useState(false);
   return (
     <div className="play-bottom">
-      {soundHelp && <VoiceSoundHelp onClose={() => setSoundHelp(false)} />}
       {view.test && (
         <span className="testbar">
           テストプレイ　視点：
@@ -128,23 +134,6 @@ function BottomBar({ view, act, setViewAs }: { view: PlayView; act: Act; setView
         <a className="btn btn-sm btn-ghost" href={view.room.discord.mainVoiceUrl} target="_blank" rel="noreferrer" title="Discordでボイスチャンネルを開きます。一度入れば、あとは画面の操作に合わせて自動で移動します">
           Discordのボイスに入る
         </a>
-      )}
-      {discordLinked && view.room.discord?.locVoice && (
-        <button className="btn btn-sm btn-ghost" onClick={() => setSoundHelp(true)} title="場所を移動するたびにDiscordで鳴る入室・退室音の消し方">
-          移動の音を消すには
-        </button>
-      )}
-      {discordLinked && view.me.role === 'player' && view.room.status === 'playing' && !view.locations && (
-        <span className="row" style={{ gap: 4 }}>
-          <button className="btn btn-sm btn-ghost" title="Discordの全体ボイスチャンネルへ移動" onClick={() => void act({ t: 'voice', target: 'main' })}>
-            全体へ
-          </button>
-          {view.room.discord?.channels && view.me.charId && (
-            <button className="btn btn-sm btn-ghost" title="自分のキャラの個室ボイスへ移動" onClick={() => void act({ t: 'voice', target: 'private' })}>
-              個室へ
-            </button>
-          )}
-        </span>
       )}
       <span className="spacer" />
       {r.enabled && (

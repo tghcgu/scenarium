@@ -410,6 +410,9 @@ export function GmPanel({ view, act, inviteUrl }: { view: PlayView; act: Act; in
           ) : (
             <>
               <div className="small muted mb">{discord.guildName} と連携中</div>
+              {discord.locVoice && (
+                <div className="small faint mb">場所を移動するたびにDiscordで入室音が鳴ります。気になる人は、各自のDiscordの 設定 → 通知 → サウンド で消せます（Botでは消せません）。</div>
+              )}
               <div className="row">
                 <button className="btn btn-sm" onClick={() => runDiscord('voice-main')}>
                   全員を全体ボイスへ
