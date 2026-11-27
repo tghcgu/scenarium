@@ -28,19 +28,23 @@ const HIDDEN_POLL_MS = 5000;
 const FULL_REFRESH_MS = 20000;
 let popupSeq = 0;
 
-export function useRoom(code: string, enabled: boolean) {
+/** opts.as：その参加者の視点で見る（テストプレイで並べた画面）。pane：並べた画面ではお知らせ・効果音を出さない（重なるので） */
+export function useRoom(code: string, enabled: boolean, opts: { as?: string; pane?: boolean } = {}) {
+  const pane = !!opts.pane;
   const [view, setView] = useState<PlayView | null>(null);
   const [status, setStatus] = useState<ConnStatus>('connecting');
   const [popups, setPopups] = useState<PopupFx[]>([]);
   const [viewAs, setViewAsState] = useState<string | undefined>(undefined);
-  const s = useRef({ version: -1, lastFx: -1, offset: 0, wasMember: false, viewAs: undefined as string | undefined, busy: false, fullAt: 0, wake: () => {} });
+  const s = useRef({ version: -1, lastFx: -1, offset: 0, wasMember: false, viewAs: opts.as, busy: false, fullAt: 0, wake: () => {} });
 
   const handleFx = useCallback((f: FxEvent) => {
     if (f.kind === 'popup') setPopups((p) => [...p, { id: ++popupSeq, title: f.title, text: f.text, image: f.image, item: f.item }]);
-    else if (f.kind === 'toast') toast(f.text, f.level);
-    else if (f.kind === 'se') audio.se(f.url);
-    else if (f.kind === 'kicked') setStatus('kicked');
-  }, []);
+    else if (f.kind === 'toast') {
+      if (!pane) toast(f.text, f.level);
+    } else if (f.kind === 'se') {
+      if (!pane) audio.se(f.url);
+    } else if (f.kind === 'kicked') setStatus('kicked');
+  }, [pane]);
 
   const apply = useCallback(
     (p: Payload) => {
@@ -137,14 +141,14 @@ export function useRoom(code: string, enabled: boolean) {
           return { ok: false, error };
         }
         apply(j);
-        if (j.voiceWarning) toast(j.voiceWarning, 'info');
+        if (j.voiceWarning && !pane) toast(j.voiceWarning, 'info');
         return { ok: true, data: j.data };
       } catch {
         if (!opts?.silent) toast('サーバーに接続できません', 'error');
         return { ok: false, error: '接続できません' };
       }
     },
-    [code, apply],
+    [code, apply, pane],
   );
 
   const setViewAs = useCallback((memberId: string | undefined) => {

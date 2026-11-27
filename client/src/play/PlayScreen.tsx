@@ -8,6 +8,7 @@ import { Modal } from '../ui/Modal';
 import { RichText } from '../ui/RichText';
 import { GmPanel } from './GmPanel';
 import { HudLayer, PANEL_TITLE, type PanelKind } from './Hud';
+import { MultiView } from './MultiView';
 import { SettingsBody, SettingsMenu } from './Settings';
 import { CharactersPanel, DocsPanel, ItemModal, LogPanel } from './SidePanel';
 import { charOf, Stage } from './Stage';
@@ -61,7 +62,7 @@ function TopBar({ view, now, status }: { view: PlayView; now: () => number; stat
   );
 }
 
-function BottomBar({ view, act, setViewAs }: { view: PlayView; act: Act; setViewAs: (id: string | undefined) => void }) {
+function BottomBar({ view, act, setViewAs, multi, setMulti }: { view: PlayView; act: Act; setViewAs: (id: string | undefined) => void; multi: boolean; setMulti: (v: boolean) => void }) {
   const r = view.ready;
   const s = view.script;
   const discordLinked = !!view.room.discord?.linked;
@@ -69,14 +70,30 @@ function BottomBar({ view, act, setViewAs }: { view: PlayView; act: Act; setView
     <div className="play-bottom">
       {view.test && (
         <span className="testbar">
-          テストプレイ　視点：
-          <select className="select select-sm" style={{ width: 'auto' }} value={view.test.viewAs} onChange={(e) => setViewAs(e.target.value === view.test!.options[0]?.memberId ? undefined : e.target.value)}>
-            {view.test.options.map((o) => (
-              <option key={o.memberId} value={o.memberId}>
-                {o.label}
-              </option>
-            ))}
-          </select>
+          テストプレイ
+          {view.test.options.length > 1 && (
+            <button
+              className="btn btn-sm"
+              onClick={() => {
+                setViewAs(undefined);
+                setMulti(!multi);
+              }}
+            >
+              {multi ? '1人ずつ見る' : '全員の画面を並べる'}
+            </button>
+          )}
+          {!multi && (
+            <>
+              視点：
+              <select className="select select-sm" style={{ width: 'auto' }} value={view.test.viewAs} onChange={(e) => setViewAs(e.target.value === view.test!.options[0]?.memberId ? undefined : e.target.value)}>
+                {view.test.options.map((o) => (
+                  <option key={o.memberId} value={o.memberId}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
         </span>
       )}
       {discordLinked && view.room.discord?.mainVoiceUrl && view.me.role !== 'gm' && (
@@ -185,6 +202,9 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
   const panelNewItems = panel !== 'docs' && view.items.length > seenItems;
   // GMと、テストプレイ中の作者（キャラの視点に切り替えていても）は右の進行パネルつき
   const gmLayout = view.me.gm || !!view.test;
+  // テストプレイ：全員の画面を並べる（最初から並べておく）
+  const [multiOn, setMultiOn] = useState(true);
+  const multi = !!view.test && view.test.options.length > 2 && multiOn;
   const hud = (
     <HudLayer
       view={view}
@@ -237,10 +257,14 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
       <TopBar view={view} now={now} status={status} />
       <div className="play-main">
         <div className="play-center">
-          <div className="stage-wrap">
-            <Stage view={view} act={act} now={now} inviteUrl={inviteUrl} onOpenItem={setOpenItem} overlay={hud} />
-          </div>
-          <BottomBar view={view} act={act} setViewAs={room.setViewAs} />
+          {multi ? (
+            <MultiView code={view.room.code} options={view.test!.options.slice(1)} />
+          ) : (
+            <div className="stage-wrap">
+              <Stage view={view} act={act} now={now} inviteUrl={inviteUrl} onOpenItem={setOpenItem} overlay={hud} />
+            </div>
+          )}
+          <BottomBar view={view} act={act} setViewAs={room.setViewAs} multi={multi} setMulti={setMultiOn} />
         </div>
         <aside className="side">
           <div className="tabs">

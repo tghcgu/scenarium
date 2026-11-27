@@ -270,7 +270,8 @@ export function buildView(room: Room, me: Member, opts: ViewOptions): PlayView {
     if (ph.kind === 'script' && d.script && !d.script.done) {
       canAdvance = !!script?.canAdvance;
       advanceLabel = '次へ';
-    } else if (me.role === 'gm' || tester) {
+    } else if (me.role === 'gm') {
+      // 次のフェーズへ進められるのはGMだけ（テストプレイでキャラの視点にしている時は出さない）
       canAdvance = true;
       advanceLabel = '次のフェーズへ';
     }
