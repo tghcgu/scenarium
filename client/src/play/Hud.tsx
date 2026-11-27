@@ -51,7 +51,6 @@ export function HudLayer({
   act,
   now,
   badges,
-  host,
   onPanel,
   onOpenItem,
 }: {
@@ -59,7 +58,6 @@ export function HudLayer({
   act: Act;
   now: () => number;
   badges: Partial<Record<SystemKind, boolean>>;
-  host: boolean;
   onPanel: (p: PanelKind) => void;
   onOpenItem: (itemId: string) => void;
 }) {
@@ -140,11 +138,6 @@ export function HudLayer({
           )}
         </div>
       ))}
-      {host && (
-        <div style={box({ x: 1.5, y: 89, w: 10, h: 8 })}>
-          <ElementVisual type="system" label="進行" style={{ bg: '#2a2418', fg: '#dcb85c', size: 2.8, radius: 2, border: '0.25cqh solid #c8a03c' }} onClick={() => onPanel('gm')} />
-        </div>
-      )}
     </div>
   );
 }

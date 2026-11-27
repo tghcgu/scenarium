@@ -53,7 +53,7 @@ function TopBar({ view, now, status }: { view: PlayView; now: () => number; stat
           {view.me.name}
           {ch ? <span style={{ color: ch.color }}>（{ch.name}）</span> : null}
         </span>
-        <span className="badge">{view.me.role === 'gm' ? 'GM' : view.me.role === 'spectator' ? '観戦' : view.me.host ? '進行役' : 'プレイヤー'}</span>
+        <span className="badge">{view.me.role === 'gm' ? 'GM' : view.me.role === 'spectator' ? '観戦' : 'プレイヤー'}</span>
       </span>
       <SettingsMenu />
       <span className={cx('dot', status === 'connected' && 'dot-on')} title={status === 'connected' ? '接続中' : '再接続中…'} />
@@ -96,7 +96,7 @@ function BottomBar({ view, act, setViewAs }: { view: PlayView; act: Act; setView
         </>
       )}
       {view.canAdvance && (
-        <button className="btn btn-lg btn-primary" onClick={() => void act({ t: 'advance' })} title={s && !s.done ? 'スペースキーでも進めます' : undefined}>
+        <button className="btn btn-lg btn-primary" onClick={() => void act({ t: 'advance', step: s && !s.done ? s.step : undefined })} title={s && !s.done ? 'スペースキーでも進めます' : undefined}>
           {view.advanceLabel ?? '次へ'} ▶
         </button>
       )}
@@ -196,7 +196,6 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
       act={act}
       now={now}
       badges={{ docs: gmLayout ? false : panelNewItems, chat: gmLayout ? false : panelUnreadChat }}
-      host={control && !gmLayout}
       onPanel={setPanel}
       onOpenItem={setOpenItem}
     />
@@ -222,7 +221,7 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
     </>
   );
 
-  // PL（GMレスの進行役も）：画面だけ。資料・メモ・設定などは、作者が画面に置いたボタンから開く
+  // PL（GMレスは全員PL）：画面だけ。資料・メモ・設定などは、作者が画面に置いたボタンから開く
   if (!gmLayout)
     return (
       <div className="play-solo">

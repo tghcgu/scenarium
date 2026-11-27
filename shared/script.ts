@@ -29,7 +29,8 @@ export type ScriptOp =
   | { k: 'act'; line: number; action: Action }
   | { k: 'choice'; line: number; who: ChooserSpec; prompt?: string; options: ChoiceOption[] }
   | { k: 'jmpIfNot'; line: number; cond: Condition; to: number }
-  | { k: 'jmp'; line: number; to: number };
+  | { k: 'jmp'; line: number; to: number }
+  | { k: 'reader'; line: number; who: string }; // 'anyone' | 'gm' | 'default' | 'char:<キャラID>'
 
 export interface ScriptError {
   line: number;
@@ -78,6 +79,7 @@ const CMD_ALIASES: Record<string, string> = {
   mute: 'mute', ミュート: 'mute',
   discord: 'discordmsg', discord通知: 'discordmsg', 通知: 'discordmsg',
   move: 'move', 移動: 'move', 場所移動: 'move',
+  reader: 'reader', 読み手: 'reader', 読む人: 'reader', 進める人: 'reader',
 };
 
 const POS_WORDS: Record<string, SpritePos> = {
@@ -518,6 +520,22 @@ export function compileScript(src: string, ctx: ScriptContext): ScriptProgram {
         case 'page':
           c.ops.push({ k: 'page', line: c.line });
           break;
+        case 'reader': {
+          const r = normalizeName(rest);
+          if (!r) {
+            err(c, '@読み手 には「キャラ名」「誰でも」「GM」「戻す」のどれかを書きます');
+            break;
+          }
+          if (['誰でも', 'だれでも', 'anyone', ...ALL_WORDS.map(normalizeName)].includes(r)) c.ops.push({ k: 'reader', line: c.line, who: 'anyone' });
+          else if (['gm', 'ｇｍ'].includes(r)) c.ops.push({ k: 'reader', line: c.line, who: 'gm' });
+          else if (['戻す', 'もどす', 'default', 'なし', '元に戻す'].includes(r)) c.ops.push({ k: 'reader', line: c.line, who: 'default' });
+          else {
+            const ch = findCharacter(ctx.characters, rest.trim());
+            if (!ch) err(c, `キャラクター「${rest.trim()}」が見つかりません`);
+            else c.ops.push({ k: 'reader', line: c.line, who: `char:${ch.id}` });
+          }
+          break;
+        }
         case 'label': {
           const name = rest.trim();
           if (!name) err(c, '@ラベル には名前が必要です');
@@ -685,7 +703,8 @@ export interface NotationEntry {
 
 export const NOTATION: NotationEntry[] = [
   { group: 'セリフ', label: 'キャラのセリフ', snippet: '名前「セリフ」', help: 'キャラ名（または呼び名）に続けて「」で囲むと、そのキャラ担当の人の番になります' },
-  { group: 'セリフ', label: 'ナレーション', snippet: 'ナレーション「地の文」', help: '普通の文もナレーションになります（GM・誰でも進められる）' },
+  { group: 'セリフ', label: 'ナレーション', snippet: 'ナレーション「地の文」', help: '普通の文もナレーションになります。誰が「次へ」を押すかは @読み手 で決められます' },
+  { group: 'セリフ', label: '地の文を読む人', snippet: '@読み手 キャラ名', help: 'ここから先の地の文・NPCのセリフは、そのキャラのPLが「次へ」を押します。「@読み手 誰でも」「@読み手 GM」「@読み手 戻す」（フェーズの設定に戻す）も使えます' },
   { group: 'セリフ', label: '見出し', snippet: '# 見出し', help: '場面の区切りを表示します' },
   { group: 'セリフ', label: '改ページ', snippet: '@改ページ', help: 'これまでのセリフを画面から消します（履歴には残ります）' },
   { group: '書式', label: '太字', snippet: '**太字**', help: '' },

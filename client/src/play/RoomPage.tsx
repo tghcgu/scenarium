@@ -66,7 +66,7 @@ function JoinGate({ info, onJoined }: { info: RoomInfo; onJoined: () => void }) 
         {info.test ? (
           <p className="muted">これはテストプレイ用の部屋です。</p>
         ) : !info.allowGuests ? (
-          <p className="muted">この部屋は、進行役がDiscordに出した案内の「参加する」ボタンを押してから入ってください。</p>
+          <p className="muted">この部屋は、Discordに出た案内の「参加する」ボタンを押してから入ってください。</p>
         ) : (
           <>
             <div className="row mb">
@@ -107,7 +107,7 @@ export function RoomPage({ code }: { code: string }) {
   if (error) return <Message title="部屋が見つかりません" body={error} />;
   if (!info) return <div className="join-page empty">読み込み中…</div>;
   if (!joined) return <JoinGate info={info} onJoined={() => setJoined(true)} />;
-  if (room.status === 'kicked') return <Message title="部屋から退出しました" body="進行役によって退出させられたか、部屋がなくなりました。" />;
+  if (room.status === 'kicked') return <Message title="部屋から退出しました" body="GMによって退出させられたか、部屋がなくなりました。" />;
   if (room.status === 'notFound') return <Message title="部屋が見つかりません" body="部屋が削除された可能性があります。" />;
   if (room.status === 'notMember') return <JoinGate info={info} onJoined={() => location.reload()} />;
   if (!room.view) return <div className="join-page empty">{room.status === 'disconnected' ? 'サーバーに接続できません。再接続しています…' : '読み込み中…'}</div>;

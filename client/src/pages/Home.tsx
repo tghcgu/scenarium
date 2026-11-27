@@ -312,7 +312,7 @@ function CreateRoomModal({ sc, onClose }: { sc: ScenarioListItem; onClose: () =>
         </label>
         <label className="check">
           <input type="radio" checked={mode === 'gmless'} disabled={sc.gmMode === 'gm'} onChange={() => setMode('gmless')} />
-          GMレス（あなたもプレイヤーとして参加。進行役になります）
+          GMレス（GMなし。あなたもプレイヤーとして参加します）
         </label>
         {!canGm && <div className="field-help">GMありの部屋は、シナリオの作者だけが作れます（GMはすべての秘密を見られるため）。</div>}
         {sc.gmMode === 'gm' && !canGm && <div className="field-help">このシナリオはGMが必要なため、作者に部屋を作ってもらってください。</div>}

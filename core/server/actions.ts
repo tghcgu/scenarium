@@ -6,7 +6,8 @@ const VarValue = z.union([z.boolean(), z.number(), z.string().max(2000)]);
 
 export const ActionZ = z.discriminatedUnion('t', [
   z.object({ t: z.literal('ready'), value: z.boolean() }),
-  z.object({ t: z.literal('advance') }),
+  z.object({ t: z.literal('advance'), step: z.number().int().optional() }),
+  z.object({ t: z.literal('back') }),
   z.object({ t: z.literal('choose'), index: z.number().int() }),
   z.object({ t: z.literal('chooseChar'), charId: Str.nullable() }),
   z.object({ t: z.literal('vote'), option: Str }),

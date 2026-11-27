@@ -8,6 +8,7 @@ import { RichText } from '../ui/RichText';
 import { toast } from '../ui/Toasts';
 import { ScreenLayer } from './Elements';
 import { EndCard } from './EndCard';
+import { LobbySetup } from './GmPanel';
 
 function stripMarkup(s: string) {
   return s
@@ -70,7 +71,7 @@ function TextWindow({ view, act, line }: { view: PlayView; act: Act; line: Scrip
 
   const advance = () => {
     if (!tw.done) return tw.complete();
-    if (s.canAdvance) void act({ t: 'advance' }, { silent: true });
+    if (s.canAdvance) void act({ t: 'advance', step: s.step }, { silent: true });
   };
 
   useEffect(() => {
@@ -98,6 +99,11 @@ function TextWindow({ view, act, line }: { view: PlayView; act: Act; line: Scrip
           </div>
         )}
         <div className="textwin-tools" onClick={(e) => e.stopPropagation()}>
+          {s.canBack && (
+            <button onClick={() => void act({ t: 'back' })} title="間違えて「次へ」を押した時に、1つ前に戻します">
+              戻る
+            </button>
+          )}
           <button onClick={() => setBacklog(true)}>履歴</button>
         </div>
         <div className="textwin-body">
@@ -114,8 +120,10 @@ function TextWindow({ view, act, line }: { view: PlayView; act: Act; line: Scrip
             <span className="turn-badge">あなたの番です（声に出して読んだら「次へ」）</span>
           ) : reader?.kind === 'char' && readerMember ? (
             <span className="reader-note">{readerMember}さん（{reader.name}）が読んでいます</span>
-          ) : reader?.kind === 'narrator' && !s.canAdvance ? (
-            <span className="reader-note">{view.room.mode === 'gm' ? 'GMが読んでいます' : '進行役が読んでいます'}</span>
+          ) : reader?.kind === 'narrator' && readerMember ? (
+            <span className="reader-note">{readerMember}さんが読んでいます</span>
+          ) : reader?.gm && !s.canAdvance ? (
+            <span className="reader-note">GMが読んでいます</span>
           ) : null}
           <span className="spacer" />
           {s.canAdvance && tw.done && <span className="textwin-next">▼</span>}
@@ -179,6 +187,7 @@ function Choices({ view, act }: { view: PlayView; act: Act }) {
 // ---------------------------------------------------------------- ロビー
 function Lobby({ view, act, inviteUrl }: { view: PlayView; act: Act; inviteUrl: string }) {
   const r = view.room;
+  const [setup, setSetup] = useState(false);
   const players = view.members.filter((m) => m.role === 'player' && !m.virtual);
   const enough = players.length >= r.playersMin;
   return (
@@ -196,7 +205,7 @@ function Lobby({ view, act, inviteUrl }: { view: PlayView; act: Act; inviteUrl: 
             </span>
           ))}
       </div>
-      {view.me.control ? (
+      {view.me.control || (r.mode === 'gmless' && view.me.role === 'player') ? (
         <>
           {!enough && (
             <div className="lobby-sub">
@@ -207,13 +216,24 @@ function Lobby({ view, act, inviteUrl }: { view: PlayView; act: Act; inviteUrl: 
             <button className="btn" onClick={async () => (await copyText(inviteUrl)) && toast('招待URLをコピーしました。Discordに貼りましょう', 'success')}>
               招待URLをコピー
             </button>
+            {r.mode === 'gmless' && view.me.control && (
+              <button className="btn" onClick={() => setSetup(true)}>
+                Discordと参加者の設定
+              </button>
+            )}
             <button className="btn btn-primary" onClick={() => void act({ t: 'gm.start' })}>
               ▶ ゲームを始める
             </button>
           </div>
+          {r.mode === 'gmless' && <div className="lobby-sub">全員そろったら、誰かが「ゲームを始める」を押してください</div>}
         </>
       ) : (
-        <div className="lobby-sub">進行役がゲームを始めるのを待っています…</div>
+        <div className="lobby-sub">GMがゲームを始めるのを待っています…</div>
+      )}
+      {setup && (
+        <Modal open onClose={() => setSetup(false)} title="Discordと参加者の設定">
+          <LobbySetup view={view} act={act} />
+        </Modal>
       )}
     </div>
   );
@@ -530,7 +550,7 @@ export function Stage({
           {s && line && !s.choice && <TextWindow key={ph?.id} view={view} act={act} line={line} />}
           {s?.choice && <Choices view={view} act={act} />}
           {s && !line && !s.choice && s.done && (
-            <div className="stage-caption">この場面は終わりました。{view.ready.enabled ? '「準備完了」を押してください' : '進行役が次へ進めるのを待っています'}</div>
+            <div className="stage-caption">この場面は終わりました。{view.ready.enabled ? '「準備完了」を押してください' : 'GMが次へ進めるのを待っています'}</div>
           )}
           {ph?.kind === 'charSelect' && <CharSelectWindow view={view} act={act} />}
           {ph?.kind === 'handout' && <HandoutWindow view={view} />}

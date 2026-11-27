@@ -7,7 +7,7 @@ import { cx } from '../lib/util';
 import { RichText } from '../ui/RichText';
 import { ActionsEditor, NextEditor } from './ActionsEditor';
 import { useEd } from './context';
-import { AssetSelect, Field, Select, TextArea, TextInput, Toggle } from './fields';
+import { AssetSelect, Field, Select, TextArea, TextInput, Toggle, CharSelect } from './fields';
 import { ScreenEditor } from './ScreenEditor';
 import { ScriptEditor } from './ScriptEditor';
 
@@ -190,16 +190,21 @@ export function PhaseEditor({ phaseId }: { phaseId: string }) {
           </select>
         </Field>
         {phase.kind === 'script' ? (
-          <Field label="地の文・NPCのセリフを進める人">
-            <Select
-              value={phase.narrator ?? 'gm'}
-              onChange={(v) => upd((p) => (p.narrator = v))}
-              options={[
-                ['gm', 'GM（GMレスなら誰でも）'],
-                ['anyone', '誰でも'],
-                ['host', '進行役（ホスト）'],
-              ]}
-            />
+          <Field label="地の文・NPCのセリフを読む人（台本の @読み手 で場面ごとに変えられます）">
+            <div className="row row-nowrap">
+              <Select
+                value={phase.narrator === 'host' ? 'anyone' : (phase.narrator ?? 'gm')}
+                onChange={(v) => upd((p) => (p.narrator = v))}
+                options={[
+                  ['gm', 'GM（GMレスなら誰でも）'],
+                  ['anyone', '誰でも'],
+                  ['char', 'キャラを決める'],
+                ]}
+              />
+              {phase.narrator === 'char' && (
+                <CharSelect value={phase.narratorChar} onChange={(v) => upd((p) => (p.narratorChar = v || undefined))} placeholder="（キャラを選ぶ）" />
+              )}
+            </div>
           </Field>
         ) : (
           <div />
@@ -328,7 +333,7 @@ export function PhaseEditor({ phaseId }: { phaseId: string }) {
       )}
       {tab === 'guide' && (
         <div style={{ maxWidth: 720 }}>
-          <div className="ed-lead">GM（進行役）だけに見える、このフェーズの進め方のメモです。</div>
+          <div className="ed-lead">GMだけに見える、このフェーズの進め方のメモです。</div>
           <TextArea rows={10} value={phase.guide} onChange={(v) => upd((p) => (p.guide = v || undefined), 'guide')} placeholder="例：全員がHOを読み終えたら次へ。〇〇の質問には△△と答える。" />
         </div>
       )}

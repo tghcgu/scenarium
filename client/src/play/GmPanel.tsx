@@ -209,6 +209,20 @@ function VarEditor({ v, view, act }: { v: VarV; view: PlayView; act: Act }) {
   );
 }
 
+/** GMレスのロビー：部屋を作った人が、ゲームの前にDiscordとの連携と参加者の登録をする */
+export function LobbySetup({ view, act }: { view: PlayView; act: Act }) {
+  const discord = view.room.discord;
+  if (!discord?.botReady) return <div className="small muted">Discord Botが設定されていません。</div>;
+  return (
+    <>
+      <div className="field-label mb">Discordのサーバー</div>
+      {discord.linked ? <div className="small muted">{discord.guildName} と連携しています</div> : <DiscordLinker act={act} />}
+      <div className="field-label mt">参加者の登録（任意）</div>
+      <RegisterPlayers code={view.room.code} />
+    </>
+  );
+}
+
 export function GmPanel({ view, act, inviteUrl }: { view: PlayView; act: Act; inviteUrl: string }) {
   const gm = view.me.gm;
   const ph = view.phase;

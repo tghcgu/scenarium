@@ -84,7 +84,12 @@ export interface ScriptV {
   done: boolean;
   bg?: string;
   sprites: SpriteV[];
-  reader?: { kind: 'char' | 'narrator'; charId?: string; memberId?: string; name: string };
+  /** いま読む人。memberId があればその人だけが進められる。anyone なら誰でも */
+  reader?: { kind: 'char' | 'narrator'; charId?: string; memberId?: string; name: string; anyone?: boolean; gm?: boolean };
+  /** 何行目まで出たか（同時に「次へ」が押されても1行しか進まないように） */
+  step: number;
+  /** 「戻る」を押せる（最後に「次へ」を押した人とGM） */
+  canBack: boolean;
   myTurn: boolean;
   canAdvance: boolean;
   choice?: ChoiceV;
@@ -267,7 +272,8 @@ export interface PlayView {
 // ---------------------------------------------------------------------
 export type ClientAction =
   | { t: 'ready'; value: boolean }
-  | { t: 'advance' }
+  | { t: 'advance'; step?: number }
+  | { t: 'back' }
   | { t: 'choose'; index: number }
   | { t: 'chooseChar'; charId: string | null }
   | { t: 'vote'; option: string }

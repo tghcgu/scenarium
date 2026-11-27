@@ -77,6 +77,7 @@ export async function withRoom<T>(
   const env = ctx.env;
   for (let attempt = 0; attempt < 6; attempt++) {
     const l = await load(env, code);
+    await fillPresence(env, code, l.room, '');
     const result = await fn(l.room, l.rc);
     if (!l.rc.changed) return { result, notInVoice: [], ...l };
     const d = l.room.d;
@@ -443,7 +444,9 @@ async function dispatch(ctx: Ctx, room: Room, rc: RoomContext, user: User, as: s
     case 'ready':
       return room.setReady(actor, a.value);
     case 'advance':
-      return room.advance(tester ? self : actor);
+      return room.advance(tester ? self : actor, a.step);
+    case 'back':
+      return room.back(tester ? self : actor);
     case 'choose':
       return room.choose(tester && !(viewAs && room.canChoose(viewAs)) ? self : actor, a.index);
     case 'chooseChar':

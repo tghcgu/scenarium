@@ -229,7 +229,9 @@ export interface Phase {
   guide?: string; // 進行ガイド（GMだけに見える）
   timer?: number; // 秒
   advance: AdvanceMode;
-  narrator?: 'gm' | 'anyone' | 'host'; // 地の文を進められる人
+  /** 地の文・NPCのセリフを「次へ」で進める人（台本の @読み手 で場面ごとに変えられる）。'host' は以前の設定（今は「誰でも」と同じ） */
+  narrator?: 'gm' | 'anyone' | 'char' | 'host';
+  narratorChar?: string; // narrator が 'char' の時のキャラ
   bgm?: string | null; // undefined = そのまま / null = 止める
   isEnding?: boolean;
   endingName?: string;
@@ -305,7 +307,7 @@ export const PHASE_KIND_TAG: Record<PhaseKind, string> = {
 };
 
 export const ADVANCE_LABEL: Record<AdvanceMode, string> = {
-  gm: 'GM（進行役）が進める',
+  gm: 'GMが進める',
   ready: '全員が「準備完了」で進む',
   timer: 'タイマー終了で進む',
   auto: '終わったら自動で進む',

@@ -58,6 +58,9 @@ export interface ScriptState {
   sprites: SpriteState[];
   done: boolean;
   choice: { ip: number; votes: Record<string, number> } | null;
+  reader?: string; // 台本の @読み手 で決めた、地の文を進める人（'anyone' | 'gm' | 'char:ID'）
+  /** 「戻る」用：「次へ」を押す前の状態（新しい物が最後）。アイテムや変数が変わる処理をまたいでは戻れない */
+  back?: { by: string; ip: number; shownLen: number; pageStart: number; bg: string | null; sprites: SpriteState[]; reader?: string; bgm: string | null }[];
 }
 
 export interface VoteState {
@@ -319,6 +322,8 @@ export class Room {
   online = new Map<string, number>();
   private programs = new Map<string, ScriptProgram>();
   private pendingJump: { phase?: string; next?: boolean } | null = null;
+  /** 台本を進めた間に、アイテム・変数などが変わる処理があったか（あれば「戻る」はできない） */
+  private scriptSideEffect = false;
   /** GMがフェーズを指定して移動した直後は、自動進行を1回止める（キャラ選択などを確認できるように） */
   private suppressAutoOnce = false;
 
@@ -379,7 +384,8 @@ export class Room {
   }
   /** 準備完了・投票の対象になる人（キャラが決まった人がいればその人たち、まだなら全員） */
   activePlayers() {
-    const ps = this.players();
+    // 接続が切れている人は待たない（GMレスで止まらないように）。接続状況が分からない時は全員
+    const ps = this.players().filter((m) => !this.online.size || !m.discordId || this.online.has(m.id));
     if (!this.hasPlayableChars()) return ps;
     const withChar = ps.filter((m) => m.charId);
     return withChar.length ? withChar : ps;
@@ -402,10 +408,22 @@ export class Room {
     if (this.d.mode === 'gmless' && ph.advance === 'gm') return 'ready';
     return ph.advance;
   }
-  narratorMode(ph: Phase): 'gm' | 'anyone' | 'host' {
-    const n = ph.narrator ?? (this.d.mode === 'gm' ? 'gm' : 'anyone');
-    if (n === 'gm' && this.d.mode === 'gmless') return 'anyone';
-    return n;
+  /** 地の文・NPCのセリフを進める人：台本の @読み手 → フェーズの設定 → GMあり=GM／GMレス=誰でも */
+  narratorOf(ph: Phase): { mode: 'gm' | 'anyone' | 'char'; charId?: string } {
+    const o = this.d.script?.reader;
+    let mode: string;
+    let charId: string | undefined;
+    if (o) {
+      mode = o.startsWith('char:') ? 'char' : o;
+      charId = o.startsWith('char:') ? o.slice(5) : undefined;
+    } else {
+      mode = ph.narrator ?? (this.d.mode === 'gm' ? 'gm' : 'anyone');
+      charId = ph.narratorChar;
+    }
+    if (mode === 'host') mode = 'anyone'; // 進行役はいない（以前の設定）
+    if (mode === 'char' && !(charId && this.memberOfChar(charId))) mode = this.d.mode === 'gm' ? 'gm' : 'anyone'; // そのキャラのPLがいない時
+    if (mode === 'gm' && this.d.mode === 'gmless') mode = 'anyone';
+    return mode === 'char' ? { mode: 'char', charId } : { mode: mode as 'gm' | 'anyone' };
   }
   /** 台本・説明文の {変数名} と ![](素材) を置き換える */
   renderText(text: string, charId?: string): string {
@@ -494,7 +512,7 @@ export class Room {
   // 進行
   // -------------------------------------------------------------------
   start(by: Member) {
-    if (!this.canControl(by)) throw new GameError('ゲームを開始できるのは進行役だけです');
+    if (!this.canControl(by) && !(this.d.mode === 'gmless' && by.role === 'player')) throw new GameError('ゲームを開始できるのはGMだけです');
     if (this.d.status !== 'lobby') throw new GameError('すでに始まっています');
     if (!this.sc.phases.length) throw new GameError('このシナリオにはフェーズがありません');
     this.d.status = 'playing';
@@ -506,7 +524,7 @@ export class Room {
   }
 
   restart(by: Member) {
-    if (!this.canControl(by)) throw new GameError('進行役だけが操作できます');
+    if (!this.canControl(by)) throw new GameError('GMだけが操作できます');
     resetGameState(this.d);
     for (const m of this.d.members) {
       m.ready = false;
@@ -519,7 +537,7 @@ export class Room {
   }
 
   forceEnd(by: Member) {
-    if (!this.canControl(by)) throw new GameError('進行役だけが操作できます');
+    if (!this.canControl(by)) throw new GameError('GMだけが操作できます');
     this.end();
     this.changed();
   }
@@ -539,7 +557,7 @@ export class Room {
   }
 
   gmNext(by: Member) {
-    if (!this.canControl(by)) throw new GameError('進行役だけが操作できます');
+    if (!this.canControl(by)) throw new GameError('GMだけが操作できます');
     if (this.d.status === 'lobby') return this.start(by);
     if (this.d.status !== 'playing') throw new GameError('ゲームは終了しています');
     this.pendingJump = { next: true };
@@ -709,6 +727,7 @@ export class Room {
           const cut = s.shown.length - 600;
           s.shown.splice(0, cut);
           s.pageStart = Math.max(0, s.pageStart - cut);
+          s.back = [];
         }
         return;
       }
@@ -759,6 +778,7 @@ export class Room {
         s.ip++;
         const d = op.action.do;
         if (silent && (d === 'show' || d === 'se' || d === 'discord' || d === 'goto' || d === 'next')) return;
+        if (d !== 'se' && d !== 'show') this.scriptSideEffect = true;
         this.runAction(op.action, {});
         return;
       }
@@ -767,6 +787,10 @@ export class Room {
         return;
       case 'jmp':
         s.ip = op.to;
+        return;
+      case 'reader':
+        s.reader = op.who === 'default' ? undefined : op.who;
+        s.ip++;
         return;
     }
   }
@@ -778,45 +802,80 @@ export class Room {
     return this.program(ph).ops[s.shown[s.shown.length - 1]];
   }
 
-  currentReader(): { kind: 'char' | 'narrator'; charId?: string; memberId?: string; name: string } | undefined {
+  currentReader(): { kind: 'char' | 'narrator'; charId?: string; memberId?: string; name: string; anyone?: boolean; gm?: boolean } | undefined {
     const s = this.d.script;
-    if (!s || s.done || s.choice) return undefined;
+    const ph = this.phase();
+    if (!s || !ph || s.done || s.choice) return undefined;
     const op = this.currentLineOp();
     if (!op) return undefined;
-    if (op.k === 'say' && op.char) {
-      // NPCのセリフはナレーションと同じ扱い（GMあり＝GM、GMレス＝誰でも）
-      if (!this.character(op.char)?.playable) return { kind: 'narrator', charId: op.char, name: op.name };
+    if (op.k === 'say' && op.char && this.character(op.char)?.playable) {
+      // キャラのセリフは、そのキャラのPLが進める
       const mem = this.memberOfChar(op.char);
       return { kind: 'char', charId: op.char, memberId: mem?.id, name: op.name };
     }
-    return { kind: 'narrator', name: op.k === 'say' ? op.name : 'ナレーション' };
+    // 地の文・NPCのセリフは、作者が決めた人
+    const base = { kind: 'narrator' as const, charId: op.k === 'say' ? op.char : undefined, name: op.k === 'say' ? op.name : 'ナレーション' };
+    const n = this.narratorOf(ph);
+    if (n.mode === 'char') return { ...base, memberId: this.memberOfChar(n.charId)?.id };
+    return n.mode === 'anyone' ? { ...base, anyone: true } : { ...base, gm: true };
   }
 
   canAdvanceLine(m: Member): boolean {
     const ph = this.phase();
     if (!ph || m.role === 'spectator') return false;
-    if (this.canControl(m)) return true;
+    if (m.role === 'gm') return true; // GMはいつでも進められる（GMレスに進行役はいない）
     const reader = this.currentReader();
     if (!reader) return m.role === 'player';
-    if (reader.kind === 'char') return reader.memberId ? reader.memberId === m.id : m.role === 'player';
-    const mode = this.narratorMode(ph);
-    if (mode === 'anyone') return m.role === 'player';
-    if (mode === 'host') return m.host;
+    if (reader.memberId) return reader.memberId === m.id;
+    if (reader.kind === 'char' || reader.anyone) return m.role === 'player';
     return false;
   }
 
-  advance(m: Member) {
+  advance(m: Member, step?: number) {
     const ph = this.phase();
     if (!ph || this.d.status !== 'playing') throw new GameError('今は進められません');
     const s = this.d.script;
     if (ph.kind === 'script' && s && !s.done) {
+      // 同時に押された時は、先に届いた1回だけ進める
+      if (step != null && step !== s.shown.length) return;
       if (s.choice) throw new GameError('選択肢を選んでください');
       if (!this.canAdvanceLine(m)) throw new GameError('今はあなたの番ではありません');
+      const snap = { by: m.id, ip: s.ip, shownLen: s.shown.length, pageStart: s.pageStart, bg: s.bg, sprites: s.sprites.map((x) => ({ ...x })), reader: s.reader, bgm: this.d.bgm };
+      this.scriptSideEffect = false;
       this.stepScript();
+      if (this.d.script === s) s.back = this.scriptSideEffect || this.pendingJump ? [] : [...(s.back ?? []), snap].slice(-10);
     } else {
-      if (!this.canControl(m)) throw new GameError('次のフェーズに進められるのは進行役だけです');
+      if (m.role !== 'gm') throw new GameError('次のフェーズに進められるのはGMだけです');
       this.pendingJump = { next: true };
     }
+    this.settle();
+  }
+
+  /** いま「戻る」を押せるか：最後に「次へ」を押した人とGM */
+  canGoBack(m: Member): boolean {
+    const s = this.d.script;
+    const last = s?.back?.[s.back.length - 1];
+    if (!s || !last || this.d.status !== 'playing' || this.phase()?.kind !== 'script') return false;
+    return m.role === 'gm' || last.by === m.id;
+  }
+
+  /** 読み合わせを1行戻す（間違えて「次へ」を押した時） */
+  back(m: Member) {
+    const s = this.d.script;
+    if (!s || this.d.status !== 'playing' || this.phase()?.kind !== 'script') throw new GameError('今は戻れません');
+    const last = s.back?.[s.back.length - 1];
+    if (!last) throw new GameError('これ以上戻れません');
+    if (!this.canGoBack(m)) throw new GameError('戻せるのは、最後に「次へ」を押した人だけです');
+    s.back!.pop();
+    s.ip = last.ip;
+    s.shown = s.shown.slice(0, last.shownLen);
+    s.pageStart = last.pageStart;
+    s.bg = last.bg;
+    s.sprites = last.sprites;
+    s.reader = last.reader;
+    s.done = false;
+    s.choice = null;
+    this.d.bgm = last.bgm;
     this.settle();
   }
 
@@ -871,6 +930,7 @@ export class Room {
     const opt = op.options[index];
     s.ip = s.choice!.ip + 1;
     s.choice = null;
+    s.back = [];
     const who = by ? `${this.displayName(by)}が` : 'みんなで';
     this.log(`${who}「${opt.label}」を選びました${note}`);
     this.system(`${who}「${opt.label}」を選びました${note}`);
@@ -905,7 +965,7 @@ export class Room {
   }
 
   gmAssign(by: Member, memberId: string, charId: string | null) {
-    if (!this.canControl(by)) throw new GameError('進行役だけが操作できます');
+    if (!this.canControl(by)) throw new GameError('GMだけが操作できます');
     const m = this.member(memberId);
     if (!m) throw new GameError('参加者が見つかりません');
     if (charId) {
@@ -922,7 +982,7 @@ export class Room {
   }
 
   randomAssign(by: Member) {
-    if (!this.canControl(by)) throw new GameError('進行役だけが操作できます');
+    if (!this.canControl(by)) throw new GameError('GMだけが操作できます');
     const chars = this.sc.characters.filter((c) => c.playable).map((c) => c.id);
     const ps = this.players();
     for (let i = chars.length - 1; i > 0; i--) {
@@ -942,12 +1002,12 @@ export class Room {
   }
 
   gmRole(by: Member, memberId: string, role: Role) {
-    if (!this.canControl(by)) throw new GameError('進行役だけが操作できます');
+    if (!this.canControl(by)) throw new GameError('GMだけが操作できます');
     if (role === 'gm' && !this.isGm(by)) throw new GameError('GMを任命できるのはGMだけです');
     const m = this.member(memberId);
     if (!m) throw new GameError('参加者が見つかりません');
     if (m.id === by.id && role !== by.role && this.d.members.filter((x) => this.canControl(x)).length <= 1)
-      throw new GameError('進行役が一人もいなくなってしまいます');
+      throw new GameError('GMが一人もいなくなってしまいます');
     m.role = role;
     if (role !== 'player') m.charId = undefined;
     this.hooks.discord(this, { type: 'members' });
@@ -955,7 +1015,7 @@ export class Room {
   }
 
   kick(by: Member, memberId: string) {
-    if (!this.canControl(by)) throw new GameError('進行役だけが操作できます');
+    if (!this.canControl(by)) throw new GameError('GMだけが操作できます');
     const m = this.member(memberId);
     if (!m) throw new GameError('参加者が見つかりません');
     if (m.id === by.id) throw new GameError('自分は退出させられません');
@@ -1027,7 +1087,7 @@ export class Room {
   }
 
   gmVote(by: Member, op: 'close' | 'reopen' | 'decide', option?: string) {
-    if (!this.canControl(by)) throw new GameError('進行役だけが操作できます');
+    if (!this.canControl(by)) throw new GameError('GMだけが操作できます');
     const ph = this.phase();
     if (!ph || ph.kind !== 'vote') throw new GameError('投票フェーズではありません');
     const v = (this.d.votes[ph.id] ??= { ballots: {}, closed: false });
@@ -1536,7 +1596,7 @@ export class Room {
   }
 
   gmTimer(by: Member, op: 'start' | 'pause' | 'resume' | 'reset' | 'add', seconds?: number) {
-    if (!this.canControl(by)) throw new GameError('進行役だけが操作できます');
+    if (!this.canControl(by)) throw new GameError('GMだけが操作できます');
     const t = this.d.timer;
     const now = Date.now();
     switch (op) {
@@ -1604,14 +1664,14 @@ export class Room {
   }
 
   gmRevealAll(by: Member, value: boolean) {
-    if (!this.isGm(by) && !(by.host && this.d.status === 'ended')) throw new GameError('ゲーム終了後に進行役が操作できます');
+    if (!this.isGm(by) && !(by.host && this.d.status === 'ended')) throw new GameError('ゲーム終了後に操作できます');
     this.d.revealAll = !!value;
     this.log(value ? 'すべての情報を公開しました（感想戦）' : '情報の全公開をやめました');
     this.changed();
   }
 
   gmSettings(by: Member, s: { allowGuests?: boolean }) {
-    if (!this.canControl(by)) throw new GameError('進行役だけが操作できます');
+    if (!this.canControl(by)) throw new GameError('GMだけが操作できます');
     if (typeof s.allowGuests === 'boolean') this.d.allowGuests = s.allowGuests;
     this.changed();
   }

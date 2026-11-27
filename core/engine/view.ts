@@ -104,13 +104,7 @@ export function buildView(room: Room, me: Member, opts: ViewOptions): PlayView {
     });
     const reader = room.currentReader();
     let myTurn = false;
-    if (reader) {
-      if (reader.kind === 'char') myTurn = reader.memberId === me.id;
-      else {
-        const mode = room.narratorMode(ph);
-        myTurn = (mode === 'gm' && gmView) || (mode === 'host' && me.host);
-      }
-    }
+    if (reader) myTurn = reader.memberId ? reader.memberId === me.id : !!reader.gm && gmView;
     let choice: ChoiceV | undefined;
     const cop = room.choiceOp();
     if (cop && s.choice) {
@@ -145,6 +139,8 @@ export function buildView(room: Room, me: Member, opts: ViewOptions): PlayView {
       bg: url(s.bg ?? d.screenBg ?? ph.screen?.background),
       sprites: s.sprites.map((sp) => ({ charId: sp.char, image: url(sp.asset ?? room.character(sp.char)?.portrait), pos: sp.pos })),
       reader: reader ? { ...reader } : undefined,
+      step: s.shown.length,
+      canBack: d.status === 'playing' && (tester ? !!s.back?.length : room.canGoBack(me)),
       myTurn,
       canAdvance: !s.done && !s.choice && d.status === 'playing' && (tester || room.canAdvanceLine(me)),
       choice,
@@ -272,7 +268,7 @@ export function buildView(room: Room, me: Member, opts: ViewOptions): PlayView {
     if (ph.kind === 'script' && d.script && !d.script.done) {
       canAdvance = !!script?.canAdvance;
       advanceLabel = '次へ';
-    } else if (control) {
+    } else if (me.role === 'gm' || tester) {
       canAdvance = true;
       advanceLabel = '次のフェーズへ';
     }
