@@ -98,6 +98,65 @@ function DiscordLinker({ act }: { act: Act }) {
   );
 }
 
+interface FoundUser {
+  id: string;
+  name: string;
+  username: string;
+  avatar: string;
+  registered: boolean;
+}
+
+/** 参加者を先に登録しておく（本人はURLを開いて、一覧から自分を選ぶだけで入れる） */
+function RegisterPlayers({ code }: { code: string }) {
+  const [q, setQ] = useState('');
+  const [users, setUsers] = useState<FoundUser[]>([]);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    const query = q.trim();
+    if (!query) {
+      setUsers([]);
+      setNote(null);
+      return;
+    }
+    const t = setTimeout(() => {
+      api<{ users: FoundUser[]; note?: string }>('GET', `/api/rooms/${code}/discord-search?q=${encodeURIComponent(query)}`)
+        .then((r) => {
+          setUsers(r.users);
+          setNote(r.note ?? (r.users.length ? null : '見つかりません（ユーザー名の先頭を入れてください）'));
+        })
+        .catch((e) => setNote((e as Error).message));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [q, code]);
+  const add = async (u: FoundUser) => {
+    try {
+      await api('POST', `/api/rooms/${code}/players`, { discordId: u.id });
+      toast(`${u.name}さんを登録しました`, 'success');
+      setUsers((list) => list.map((x) => (x.id === u.id ? { ...x, registered: true } : x)));
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  };
+  return (
+    <div className="register mt">
+      <input className="input input-sm" placeholder="参加者を登録：Discordの名前で探す" value={q} onChange={(e) => setQ(e.target.value)} />
+      {users.map((u) => (
+        <div key={u.id} className="member-row">
+          <img className="avatar" src={u.avatar} alt="" />
+          <span className="grow ellipsis">
+            <b>{u.name}</b> <span className="faint small">{u.username}</span>
+          </span>
+          <button className="btn btn-sm" disabled={u.registered} onClick={() => void add(u)}>
+            {u.registered ? '登録済み' : '登録'}
+          </button>
+        </div>
+      ))}
+      {note && <div className="small faint mt-sm">{note}</div>}
+      <div className="field-help mt-sm">登録した人は、部屋のURLを開いて自分の名前を選ぶだけで入れます。キャラも先に決めておけます。</div>
+    </div>
+  );
+}
+
 function Block({ title, children, right }: { title: string; children: ReactNode; right?: ReactNode }) {
   return (
     <div className="gm-block">
@@ -322,6 +381,7 @@ export function GmPanel({ view, act, inviteUrl }: { view: PlayView; act: Act; in
             )}
           </div>
         ))}
+        {view.room.discord?.botReady && view.room.status !== 'ended' && !view.test && <RegisterPlayers code={view.room.code} />}
       </Block>
 
       {gm && view.gm && view.gm.items.length > 0 && (

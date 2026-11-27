@@ -6,7 +6,7 @@ import type { DiscordEvent, DiscordLink, InternalFx, Member, RoomData, RoomHooks
 import { createRoomData, GameError, Room } from '../engine/room';
 import { buildView, itemView } from '../engine/view';
 import { ActionZ } from './actions';
-import { discordBotReady, type User } from './auth';
+import { discordBotReady, loginAs, type User } from './auth';
 import * as bot from './discord';
 import type { Ctx, Env } from './env';
 import { mediaMap, resolveMedia } from './media';
@@ -189,6 +189,107 @@ async function cleanupOldRooms(env: Env) {
 }
 
 // ---------------------------------------------------------------- 参加
+/** この人の席。Discordでログインしていない人（IDを入れた／一覧から選んだだけ）は、進行役・GMの席には座れない */
+function selfOf(room: Room, user: User): Member | undefined {
+  const m = room.memberByDiscord(user.id);
+  if (m && user.guest && (m.role === 'gm' || m.host)) throw new HttpError(401, '進行役はDiscordでログインしてください', 'login');
+  return m;
+}
+
+/** ログインしていない人が入れる席（GM・進行役・テスト用は除く） */
+function openSeat(m: Member) {
+  return !!m.discordId && !m.virtual && m.role !== 'gm' && !m.host;
+}
+
+/** Discordのユーザーを探す範囲：連携したサーバー。まだなら、進行役が管理しているサーバー */
+async function guildScope(env: Env, room: Room): Promise<string[]> {
+  if (room.d.discord?.guildId) return [room.d.discord.guildId];
+  const host = room.d.members.find((m) => (m.role === 'gm' || m.host) && m.discordId && !m.virtual);
+  if (!host?.discordId) return [];
+  return (await bot.manageableGuilds(env, host.discordId).catch(() => [])).map((g) => g.id);
+}
+
+/** URLを開いた人向け（ログイン前）：部屋の名前と、選べる参加者の一覧 */
+export async function roomEntry(ctx: Ctx, code: string) {
+  const { room } = await load(ctx.env, code);
+  if (room.d.test) throw new HttpError(404, '部屋が見つかりません', 'not_found');
+  const { results } = await ctx.env.DB.prepare('SELECT user_id FROM room_members WHERE code = ?').bind(room.d.code).all<{ user_id: string }>();
+  const entered = new Set(results.map((r) => r.user_id));
+  const seats = room.d.members.filter(openSeat).map((m) => {
+    const ch = room.character(m.charId);
+    return { id: m.id, name: m.name, avatar: m.avatar, char: ch?.name, color: ch?.color, entered: entered.has(m.discordId!) };
+  });
+  seats.sort((a, b) => Number(a.entered) - Number(b.entered));
+  return json({
+    code: room.d.code,
+    title: room.sc.meta.title,
+    status: room.d.status,
+    mode: room.d.mode,
+    cover: room.mediaUrl(room.sc.meta.cover ?? room.sc.look.titleBg),
+    allowGuests: room.d.allowGuests,
+    canUseId: room.d.allowGuests && discordBotReady(ctx.env),
+    seats,
+  });
+}
+
+/** 一覧から自分を選んで入る（ログインなし） */
+export async function roomClaim(ctx: Ctx, code: string, memberId: string) {
+  const { room } = await load(ctx.env, code);
+  if (room.d.test) throw new HttpError(403, 'テストプレイの部屋には入れません');
+  const m = room.member(memberId);
+  if (!m || !openSeat(m)) throw new HttpError(404, 'その参加者は見つかりません。ページを開き直してください');
+  const user: User = { id: m.discordId!, name: m.name, avatar: m.avatar, guest: true };
+  await addMembership(ctx.env, room.d.code, user, m.role);
+  return loginAs(ctx, user, { ok: true, role: m.role });
+}
+
+/** DiscordのユーザーIDかユーザー名を入れて入る（ログインなし） */
+export async function roomGuest(ctx: Ctx, code: string, input: string) {
+  const env = ctx.env;
+  if (!discordBotReady(env)) throw new HttpError(503, 'IDでは入れません（Discord Botが未設定です）。Discordでログインしてください');
+  const pre = await load(env, code);
+  if (pre.room.d.test) throw new HttpError(403, 'テストプレイの部屋には入れません');
+  const du = await bot.findDiscordUser(env, String(input ?? ''), await guildScope(env, pre.room));
+  if (!du) throw new HttpError(404, '見つかりませんでした。Discordのユーザー名（プロフィールに出ている英数字の名前）を確かめてください');
+  const user: User = { id: du.id, name: du.name, avatar: du.avatar, guest: true };
+  const r = await withRoom(ctx, code, (room) => {
+    const m = selfOf(room, user);
+    if (m) return m.role;
+    if (!room.d.allowGuests) throw new HttpError(403, 'この部屋には、GMが登録した人だけが入れます。GMに登録してもらってください', 'invite_only');
+    return room.addMember({ name: user.name, avatar: user.avatar, discordId: user.id, role: 'player' }).role;
+  });
+  await addMembership(env, code, user, r.result);
+  return loginAs(ctx, user, { ok: true, role: r.result });
+}
+
+/** GM：参加者を登録するために、Discordのサーバーのメンバーを名前で探す */
+export async function roomDiscordSearch(ctx: Ctx, code: string, user: User, q: string) {
+  const { room } = await load(ctx.env, code);
+  const self = selfOf(room, user);
+  if (!self || !room.canControl(self)) throw new HttpError(403, '進行役だけが使えます');
+  if (!discordBotReady(ctx.env)) return json({ users: [], note: 'Discord Botが設定されていません' });
+  const guilds = await guildScope(ctx.env, room);
+  if (!guilds.length) return json({ users: [], note: 'Botが入っていて、あなたが管理しているDiscordサーバーがありません' });
+  const users = await bot.searchMembers(ctx.env, guilds, q);
+  return json({ users: users.map((u) => ({ ...u, registered: !!room.memberByDiscord(u.id) })) });
+}
+
+/** GM：参加者を先に登録しておく（本人はURLを開いて一覧から選ぶだけで入れる） */
+export async function roomAddPlayer(ctx: Ctx, code: string, user: User, discordId: string) {
+  const env = ctx.env;
+  if (!discordBotReady(env)) throw new HttpError(503, 'Discord Botが設定されていません');
+  const pre = await load(env, code);
+  const self = selfOf(pre.room, user);
+  if (!self || !pre.room.canControl(self)) throw new HttpError(403, '進行役だけが登録できます');
+  const du = await bot.findDiscordUser(env, String(discordId ?? ''), await guildScope(env, pre.room));
+  if (!du) throw new HttpError(404, 'そのユーザーが見つかりません');
+  await withRoom(ctx, code, (room) => {
+    if (room.memberByDiscord(du.id)) throw new GameError(`${du.name}さんはもう登録されています`);
+    room.addMember({ name: du.name, avatar: du.avatar, discordId: du.id, role: 'player' });
+  });
+  return json({ ok: true, name: du.name });
+}
+
 async function addMembership(env: Env, code: string, user: User, role: string) {
   const now = Date.now();
   await env.DB.prepare('INSERT OR REPLACE INTO room_members (code, user_id, role, joined_at, last_seen) VALUES (?, ?, ?, ?, ?)').bind(code, user.id, role, now, now).run();
@@ -197,7 +298,7 @@ async function addMembership(env: Env, code: string, user: User, role: string) {
 export async function roomInfo(ctx: Ctx, code: string, user: User) {
   const { room } = await load(ctx.env, code);
   const sc = room.sc;
-  const me = room.memberByDiscord(user.id);
+  const me = selfOf(room, user);
   return json({
     code: room.d.code,
     title: sc.meta.title,
@@ -218,7 +319,7 @@ export async function roomInfo(ctx: Ctx, code: string, user: User) {
 export async function roomJoin(ctx: Ctx, code: string, user: User, spectator: boolean) {
   const r = await withRoom(ctx, code, (room) => {
     if (room.d.test) throw new HttpError(403, 'テストプレイの部屋には入れません');
-    const m = room.memberByDiscord(user.id);
+    const m = selfOf(room, user);
     if (m) {
       if (!spectator && m.role === 'spectator') {
         m.role = 'player';
@@ -303,7 +404,7 @@ function fxFor(room: Room, viewer: Member, self: Member, tester: Member | undefi
 
 async function viewPayload(env: Env, code: string, l: Loaded, user: User, as: string | undefined, fxSince: number) {
   const room = l.room;
-  const self = room.memberByDiscord(user.id);
+  const self = selfOf(room, user);
   if (!self) throw new HttpError(403, 'この部屋のメンバーではありません', 'not_member');
   const tester = room.d.test && self.role === 'gm' ? self : undefined;
   const viewer = (tester && as && room.member(as)) || self;
@@ -331,7 +432,7 @@ export async function roomState(ctx: Ctx, code: string, user: User, q: { v: numb
 // ---------------------------------------------------------------- 操作
 async function dispatch(ctx: Ctx, room: Room, rc: RoomContext, user: User, as: string | undefined, a: ClientAction): Promise<unknown> {
   const env = ctx.env;
-  const self = room.memberByDiscord(user.id);
+  const self = selfOf(room, user);
   if (!self) throw new HttpError(403, 'この部屋のメンバーではありません', 'not_member');
   const tester = room.d.test && self.role === 'gm';
   const viewAs = tester && as ? room.member(as) : undefined;
@@ -427,7 +528,7 @@ async function discordStructural(ctx: Ctx, code: string, user: User, a: Extract<
   const env = ctx.env;
   if (!discordBotReady(env)) throw new GameError('Discord Botが設定されていません');
   const l = await load(env, code);
-  const self = l.room.memberByDiscord(user.id);
+  const self = selfOf(l.room, user);
   if (!self || !l.room.canControl(self)) throw new GameError('進行役だけが操作できます');
   const origin = originOf(ctx);
   let message = '';
@@ -477,7 +578,7 @@ export async function roomAct(ctx: Ctx, code: string, user: User, body: { a?: un
     const awaitDiscord = a.t === 'click' || a.t === 'move' || a.t === 'answer' || a.t === 'choose' || a.t === 'advance';
     const r = await withRoom(ctx, code, (room, rc) => dispatch(ctx, room, rc, user, body.as, a), { awaitDiscord });
     const payload = await viewPayload(ctx.env, code, r, user, body.as, body.fx ?? -1);
-    const self = r.room.memberByDiscord(user.id);
+    const self = selfOf(r.room, user);
     const voiceWarning = self && r.notInVoice.includes(self.id) ? 'Discordのボイスチャンネルに入っていないため、ボイスは移動しませんでした（先にDiscordでボイスに入ってください）' : undefined;
     return json({ ok: true, data: r.result, voiceWarning, ...payload });
   } catch (e) {

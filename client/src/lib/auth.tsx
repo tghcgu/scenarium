@@ -1,5 +1,6 @@
 // Discordでログインしていなければ、ログイン画面を出す
 import { createContext, type ReactNode, useContext, useEffect, useState } from 'react';
+import { RoomEntry } from '../play/RoomEntry';
 import { api, loginUrl, type Me, type MeUser } from './api';
 
 const AuthContext = createContext<Me | null>(null);
@@ -26,7 +27,7 @@ function SetupGuide({ me }: { me: Me }) {
   );
 }
 
-function LoginPage({ me }: { me: Me }) {
+function LoginPage({ me, note }: { me: Me; note?: string }) {
   const [name, setName] = useState('');
   return (
     <div className="join-page">
@@ -34,6 +35,7 @@ function LoginPage({ me }: { me: Me }) {
         <div className="logo-mark logo-mark-lg">謎</div>
         <h2 style={{ marginBottom: 4 }}>謎卓</h2>
         <p className="muted small">Discordで話しながら、ブラウザで遊ぶマダミス・ADV・脱出ゲームの卓</p>
+        {note && <div className="notice mt">{note}</div>}
         {me.discord.loginReady ? (
           <a className="btn btn-primary btn-lg btn-block mt" href={loginUrl()}>
             Discordでログイン
@@ -61,7 +63,8 @@ function LoginPage({ me }: { me: Me }) {
   );
 }
 
-export function AuthGate({ children }: { children: ReactNode }) {
+/** room：部屋のURLを開いた時。ログインしていなくても、一覧から選ぶ／IDを入れるだけで入れる */
+export function AuthGate({ children, room }: { children: ReactNode; room?: string }) {
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -79,6 +82,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       </div>
     );
   if (!me) return <div className="join-page empty">読み込み中…</div>;
-  if (!me.user) return <LoginPage me={me} />;
+  if (!me.user) return room ? <RoomEntry code={room} me={me} /> : <LoginPage me={me} />;
+  if (me.user.guest && !room) return <LoginPage me={me} note="シナリオを作ったり部屋を作ったりするには、Discordでログインしてください。" />;
   return <AuthContext.Provider value={me}>{children}</AuthContext.Provider>;
 }

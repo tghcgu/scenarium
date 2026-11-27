@@ -2,7 +2,7 @@
 import type { ScenarioTemplate } from '../../shared/scenario';
 import { GameError } from '../engine/room';
 import { validateScenario } from '../schema';
-import { discordBotReady, handleCallback, handleDevLogin, handleLogin, handleLogout, handleMe, isAdmin, requireUser } from './auth';
+import { discordBotReady, handleCallback, handleDevLogin, handleLogin, handleLogout, handleMe, isAdmin, requirePlayer, requireUser } from './auth';
 import { withDiscordConfig } from './config';
 import * as bot from './discord';
 import type { Ctx } from './env';
@@ -185,25 +185,50 @@ route('POST', '/api/rooms', async (ctx) => {
 });
 
 route('GET', '/api/rooms/:code', async (ctx, p) => {
-  const user = await requireUser(ctx);
+  const user = await requirePlayer(ctx);
   return R.roomInfo(ctx, p.code.toUpperCase(), user);
 });
 
 route('POST', '/api/rooms/:code/join', async (ctx, p) => {
-  const user = await requireUser(ctx);
+  const user = await requirePlayer(ctx);
   const body = await readJson<{ spectator?: boolean }>(ctx.request);
   return R.roomJoin(ctx, p.code.toUpperCase(), user, !!body.spectator);
 });
 
 route('GET', '/api/rooms/:code/state', async (ctx, p) => {
-  const user = await requireUser(ctx);
+  const user = await requirePlayer(ctx);
   const q = new URL(ctx.request.url).searchParams;
   return R.roomState(ctx, p.code.toUpperCase(), user, { v: Number(q.get('v') ?? -1), fx: Number(q.get('fx') ?? -1), as: q.get('as') ?? undefined });
 });
 
 route('POST', '/api/rooms/:code/act', async (ctx, p) => {
-  const user = await requireUser(ctx);
+  const user = await requirePlayer(ctx);
   return R.roomAct(ctx, p.code.toUpperCase(), user, await readJson(ctx.request));
+});
+
+// ログインなしで入る：一覧から自分を選ぶ／DiscordのIDを入れる
+route('GET', '/api/rooms/:code/entry', (ctx, p) => R.roomEntry(ctx, p.code.toUpperCase()));
+
+route('POST', '/api/rooms/:code/claim', async (ctx, p) => {
+  const body = await readJson<{ memberId?: string }>(ctx.request);
+  return R.roomClaim(ctx, p.code.toUpperCase(), String(body.memberId ?? ''));
+});
+
+route('POST', '/api/rooms/:code/guest', async (ctx, p) => {
+  const body = await readJson<{ discord?: string }>(ctx.request);
+  return R.roomGuest(ctx, p.code.toUpperCase(), String(body.discord ?? ''));
+});
+
+// GM：参加者を先に登録しておく
+route('GET', '/api/rooms/:code/discord-search', async (ctx, p) => {
+  const user = await requireUser(ctx);
+  return R.roomDiscordSearch(ctx, p.code.toUpperCase(), user, new URL(ctx.request.url).searchParams.get('q') ?? '');
+});
+
+route('POST', '/api/rooms/:code/players', async (ctx, p) => {
+  const user = await requireUser(ctx);
+  const body = await readJson<{ discordId?: string }>(ctx.request);
+  return R.roomAddPlayer(ctx, p.code.toUpperCase(), user, String(body.discordId ?? ''));
 });
 
 // ---------------------------------------------------------------- Discord

@@ -16,12 +16,13 @@ export function App() {
       </>
     );
   let page;
+  const room = parts[0] === 'r' && parts[1] ? decodeURIComponent(parts[1]).toUpperCase() : undefined;
   if (parts[0] === 'r' && parts[1]) page = <RoomPage code={decodeURIComponent(parts[1]).toUpperCase()} />;
   else if (parts[0] === 'edit' && parts[1]) page = <EditorPage id={decodeURIComponent(parts[1])} />;
   else page = <Home />;
   return (
     <>
-      <AuthGate>{page}</AuthGate>
+      <AuthGate room={room}>{page}</AuthGate>
       <ToastHost />
     </>
   );

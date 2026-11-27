@@ -30,6 +30,8 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
   if (!res.ok) {
     const j = json as { error?: string; code?: string };
     if (res.status === 401 && j?.code === 'login') location.href = `/api/auth/login?return=${encodeURIComponent(location.pathname + location.search)}`;
+    // 部屋に入り直してもらう（入口の画面に戻る）
+    if (res.status === 401 && j?.code === 'entry') location.reload();
     throw new ApiError(res.status, j?.error ?? `エラー（${res.status}）`, json, j?.code);
   }
   return json as T;
@@ -39,6 +41,8 @@ export interface MeUser {
   id: string;
   name: string;
   avatar?: string;
+  /** Discordでログインせず、部屋に入っただけの人 */
+  guest?: boolean;
 }
 
 export interface Me {

@@ -2,6 +2,7 @@
 import { formatSeconds } from '../../shared/scenario';
 import type { DiscordEvent, Member, Room } from '../engine/room';
 import { GameError } from '../engine/room';
+import { avatarUrl } from './auth';
 import { apiBase } from './config';
 import type { Env } from './env';
 
@@ -479,4 +480,66 @@ export const COMMANDS = [
 export async function registerCommands(env: Env) {
   if (!env.DISCORD_CLIENT_ID) throw new GameError('DISCORD_CLIENT_ID が設定されていません');
   await dapi(env, 'PUT', `/applications/${env.DISCORD_CLIENT_ID}/commands`, COMMANDS);
+}
+
+// ---------------------------------------------------------------- Discordのユーザーを探す（ログインなしで入る人・GMが登録する人）
+interface DUserLite {
+  id: string;
+  username: string;
+  global_name?: string | null;
+  avatar?: string | null;
+  bot?: boolean;
+}
+interface DMemberLite {
+  user: DUserLite;
+  nick?: string | null;
+  avatar?: string | null;
+}
+export interface FoundUser {
+  id: string;
+  name: string; // 表示名（サーバーのニックネーム → 表示名 → ユーザー名）
+  username: string;
+  avatar: string;
+}
+
+function found(u: DUserLite, nick?: string | null): FoundUser {
+  return { id: u.id, name: nick || u.global_name || u.username, username: u.username, avatar: avatarUrl(u.id, u.avatar) };
+}
+
+/** サーバーのメンバーを名前の先頭で探す（特権インテントは不要） */
+export async function searchMembers(env: Env, guildIds: string[], q: string, limit = 10): Promise<FoundUser[]> {
+  const query = q.trim().replace(/^@/, '');
+  if (!query) return [];
+  const out: FoundUser[] = [];
+  for (const g of guildIds.slice(0, 5)) {
+    const list = await dapi<DMemberLite[]>(env, 'GET', `/guilds/${g}/members/search?query=${encodeURIComponent(query)}&limit=${limit}`).catch(() => [] as DMemberLite[]);
+    for (const m of list) if (!m.user.bot && !out.some((x) => x.id === m.user.id)) out.push(found(m.user, m.nick));
+    if (out.length >= limit) break;
+  }
+  return out.slice(0, limit);
+}
+
+/** 入力された「ユーザー名」か「ユーザーID（数字）」から、Discordのユーザーを1人に決める */
+export async function findDiscordUser(env: Env, input: string, guildIds: string[]): Promise<FoundUser | null> {
+  const q = input.trim().replace(/^@/, '');
+  if (!q || q.length > 64) return null;
+  if (/^\d{17,20}$/.test(q)) {
+    for (const g of guildIds.slice(0, 5)) {
+      const m = await dapi<DMemberLite>(env, 'GET', `/guilds/${g}/members/${q}`).catch(() => null);
+      if (m) return found(m.user, m.nick);
+    }
+    const u = await dapi<DUserLite>(env, 'GET', `/users/${q}`).catch(() => null);
+    return u && !u.bot ? found(u) : null;
+  }
+  const lower = q.toLowerCase();
+  for (const g of guildIds.slice(0, 5)) {
+    const list = await dapi<DMemberLite[]>(env, 'GET', `/guilds/${g}/members/search?query=${encodeURIComponent(q)}&limit=25`).catch(() => [] as DMemberLite[]);
+    const people = list.filter((m) => !m.user.bot);
+    const hit =
+      people.find((m) => m.user.username.toLowerCase() === lower) ??
+      people.find((m) => (m.nick ?? '').toLowerCase() === lower) ??
+      people.find((m) => (m.user.global_name ?? '').toLowerCase() === lower);
+    if (hit) return found(hit.user, hit.nick);
+  }
+  return null;
 }

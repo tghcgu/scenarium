@@ -2798,3 +2798,28 @@ details.doc-box[open] > summary {
   font-family: var(--font-mono);
   font-size: 11.5px;
 }
+/* ----------------------------------------------------------------- 部屋の入口（ログインなし） */
+.seat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.seat {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  background: var(--surface2);
+  border: 1px solid var(--border2);
+  border-radius: var(--r);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.seat:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--surface3);
+}

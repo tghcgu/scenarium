@@ -7,6 +7,8 @@ export interface User {
   id: string; // DiscordのユーザーID
   name: string;
   avatar?: string;
+  /** Discordでログインせず、IDを入れた／一覧から選んだだけの人（部屋で遊ぶことだけできる） */
+  guest?: boolean;
 }
 
 const SESSION = 'nz_session';
@@ -33,16 +35,30 @@ export async function getUser(ctx: Ctx): Promise<User | null> {
   try {
     const data = JSON.parse(textOf(b64urlDecode(payload))) as User & { exp: number };
     if (!data.id || data.exp < Date.now()) return null;
-    return { id: data.id, name: data.name, avatar: data.avatar };
+    return { id: data.id, name: data.name, avatar: data.avatar, ...(data.guest === true ? { guest: true } : {}) };
   } catch {
     return null;
   }
 }
 
+/** Discordでログインした人だけ（シナリオの作成・編集、部屋づくり、管理） */
 export async function requireUser(ctx: Ctx): Promise<User> {
   const u = await getUser(ctx);
-  if (!u) throw new HttpError(401, 'Discordでログインしてください', 'login');
+  if (!u || u.guest) throw new HttpError(401, 'Discordでログインしてください', 'login');
   return u;
+}
+
+/** 部屋で遊ぶ人（IDを入れただけの人も含む） */
+export async function requirePlayer(ctx: Ctx): Promise<User> {
+  const u = await getUser(ctx);
+  if (!u) throw new HttpError(401, '部屋に入り直してください', 'entry');
+  return u;
+}
+
+/** この人として入った状態にする（Cookieを渡す） */
+export async function loginAs(ctx: Ctx, user: User, body: unknown): Promise<Response> {
+  const session = await makeSession(ctx.env, user);
+  return json(body, 200, { 'set-cookie': serializeCookie(SESSION, session, { maxAge: SESSION_DAYS * 86400, secure: secure(ctx.request) }) });
 }
 
 export function avatarUrl(id: string, avatar?: string | null) {
@@ -100,7 +116,7 @@ export async function adminIds(env: Env): Promise<Set<string>> {
 }
 
 export async function isAdmin(env: Env, user: User | null) {
-  if (!user) return false;
+  if (!user || user.guest) return false;
   if (user.id.startsWith('dev-')) return user.id === 'dev-admin';
   return (await adminIds(env)).has(user.id);
 }
