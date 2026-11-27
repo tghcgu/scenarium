@@ -151,7 +151,7 @@ export function SetupPage() {
           <div className="setup-num">1</div>
           <div className="grow">
             <b>Discordでアプリを作る</b>
-            <div className="small muted mt-sm">開いたページの右上「New Application」→ 名前（例：謎卓）を入れて「Create」。</div>
+            <div className="small muted mt-sm">開いたページの右上「作成」→「空白のアプリを作成」→ 名前（例：謎卓）を入れて作成。</div>
             <a className="btn btn-block mt-sm" href={PORTAL} target="_blank" rel="noreferrer">
               Discord Developer Portal を開く
             </a>
@@ -161,9 +161,9 @@ export function SetupPage() {
           <div className="setup-num">2</div>
           <div className="grow">
             <b>2つの値をコピーして貼る</b>
-            <div className="small muted mt-sm">左の「Bot」→「Reset Token」→「Copy」</div>
+            <div className="small muted mt-sm">左の「Bot」→ トークンの「リセット」（Reset Token）→「コピー」</div>
             <input className="input mt-sm" type="password" autoComplete="off" placeholder="Botのトークン" value={token} onChange={(e) => setToken(e.target.value)} />
-            <div className="small muted mt">左の「OAuth2」→ Client Secret の「Reset Secret」→「Copy」</div>
+            <div className="small muted mt">左の「OAuth2」→ クライアントシークレットの「リセット」（Reset Secret）→「コピー」</div>
             <input className="input mt-sm" type="password" autoComplete="off" placeholder="Client Secret" value={secret} onChange={(e) => setSecret(e.target.value)} />
             <button className="btn btn-primary btn-block mt" disabled={busy || !token.trim() || !secret.trim()} onClick={() => void save()}>
               {busy ? 'つないでいます…' : 'つなぐ'}
