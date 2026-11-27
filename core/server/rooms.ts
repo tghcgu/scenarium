@@ -451,9 +451,9 @@ async function dispatch(ctx: Ctx, room: Room, rc: RoomContext, user: User, as: s
     case 'vote':
       return room.castVote(actor, a.option);
     case 'click':
-      return room.click(actor, a.element);
+      return room.click(actor, a.element, a.hud);
     case 'answer':
-      return room.answer(actor, a.element, a.text);
+      return room.answer(actor, a.element, a.text, a.hud);
     case 'move':
       return room.move(actor, a.location);
     case 'item.reveal':

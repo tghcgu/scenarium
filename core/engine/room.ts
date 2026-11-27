@@ -13,7 +13,7 @@ import type {
   Variable,
   VarValue,
 } from '../../shared/scenario';
-import { findAsset, findRef, normalizeAnswer, normalizeName } from '../../shared/scenario';
+import { defaultHud, findAsset, findRef, normalizeAnswer, normalizeName } from '../../shared/scenario';
 import type { ScriptOp, ScriptProgram } from '../../shared/script';
 import { compileScript, isDisplayOp } from '../../shared/script';
 import type { FxEvent, Role, RoomMode, RoomStatus } from '../../shared/protocol';
@@ -1152,19 +1152,25 @@ export class Room {
     return !el.enableIf || this.evalCond(el.enableIf, { actorChar: v.charId, actorMember: v.memberId });
   }
 
+  /** 全フェーズ共通の画面（作者が作っていなければ最初の配置） */
+  hudScreen(): Screen {
+    return this.sc.hud ?? defaultHud();
+  }
+
   isClickable(el: ScreenElement) {
+    if (el.type === 'system') return false; // システムボタンはブラウザの中で動く
     return el.type === 'input' || el.type === 'button' || el.type === 'panel' || !!el.onClick?.length || !!el.gives?.length;
   }
 
   private lastAnswerAt = new Map<string, number>();
 
   /** 解答入力：正解なら「押した時の処理」、不正解なら「不正解の時の処理」 */
-  answer(m: Member, elementId: string, text: string) {
+  answer(m: Member, elementId: string, text: string, hud = false) {
     const ph = this.phase();
     if (!ph || this.d.status !== 'playing') throw new GameError('今は解答できません');
     if (m.role === 'spectator') throw new GameError('観戦中は解答できません');
     const viewer = this.viewerOf(m);
-    const sf = this.screenFor(viewer);
+    const sf = hud ? { key: 'hud', screen: this.hudScreen() } : this.screenFor(viewer);
     const el = sf?.screen.elements.find((e) => e.id === elementId && e.type === 'input');
     if (!sf || !el) throw new GameError('解答欄が見つかりません');
     if (!this.elementVisible(el, viewer) || !this.elementEnabled(el, viewer)) throw new GameError('今は解答できません');
@@ -1210,12 +1216,12 @@ export class Room {
     return { done: false, remaining };
   }
 
-  click(m: Member, elementId: string) {
+  click(m: Member, elementId: string, hud = false) {
     const ph = this.phase();
     if (!ph || this.d.status !== 'playing') throw new GameError('今は操作できません');
     if (m.role === 'spectator') throw new GameError('観戦中は操作できません');
     const viewer = this.viewerOf(m);
-    const sf = this.screenFor(viewer);
+    const sf = hud ? { key: 'hud', screen: this.hudScreen() } : this.screenFor(viewer);
     const el = sf?.screen.elements.find((e) => e.id === elementId);
     if (!sf || !el) throw new GameError('ボタンが見つかりません');
     if (el.type === 'input') throw new GameError('答えを入力してください');

@@ -2,7 +2,7 @@
 // サーバー ⇔ ブラウザ の通信の型
 // サーバーは「その人が見てよい情報だけ」を PlayView にして送る
 // =====================================================================
-import type { AdvanceMode, ElementStyle, ElementType, ItemKind, PhaseKind, VarValue } from './scenario';
+import type { AdvanceMode, ElementStyle, ElementType, ItemKind, PhaseKind, VarValue, SystemKind } from './scenario';
 
 export type Role = 'gm' | 'player' | 'spectator';
 export type RoomStatus = 'lobby' | 'playing' | 'ended';
@@ -93,6 +93,7 @@ export interface ScriptV {
 export interface ElementV {
   id: string;
   type: ElementType;
+  sys?: SystemKind;
   x: number;
   y: number;
   w: number;
@@ -241,6 +242,8 @@ export interface PlayView {
   phases?: { id: string; name: string; kind: PhaseKind; index: number }[];
   script?: ScriptV;
   screen?: ScreenV;
+  /** 全フェーズ共通の画面（資料・設定・準備完了などのボタン） */
+  hud: ElementV[];
   location?: LocationV;
   locations?: LocationEntryV[];
   moveMenu?: boolean;
@@ -268,8 +271,8 @@ export type ClientAction =
   | { t: 'choose'; index: number }
   | { t: 'chooseChar'; charId: string | null }
   | { t: 'vote'; option: string }
-  | { t: 'click'; element: string }
-  | { t: 'answer'; element: string; text: string }
+  | { t: 'click'; element: string; hud?: boolean }
+  | { t: 'answer'; element: string; text: string; hud?: boolean }
   | { t: 'item.reveal'; item: string }
   | { t: 'item.give'; item: string; to: string }
   | { t: 'item.share'; item: string; to: string[] }

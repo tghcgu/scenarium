@@ -1,21 +1,22 @@
 // 画面エディター：ボタン・画像・テキスト・透明パネルなどを好きな位置に置く
 import { type KeyboardEvent as RKeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode, useRef, useState } from 'react';
-import type { ElementType, Scenario, Screen, ScreenElement } from '../../../shared/scenario';
-import { createElement, ELEMENT_LABEL, newId } from '../../../shared/scenario';
+import type { ElementType, Scenario, Screen, ScreenElement, SystemKind } from '../../../shared/scenario';
+import { createElement, ELEMENT_LABEL, newId, SYSTEM_HELP, SYSTEM_LABEL } from '../../../shared/scenario';
 import { clamp, cx } from '../lib/util';
 import { ElementVisual } from '../play/Elements';
 import { ActionsEditor, ConditionEditor } from './ActionsEditor';
 import { useEd } from './context';
 import { AssetSelect, CharSelect, ColorInput, Field, ItemSelect, NumInput, Select, TextArea, TextInput, Toggle, VarSelect } from './fields';
 
-const ADD_ORDER: ElementType[] = ['button', 'panel', 'text', 'image', 'item', 'character', 'input'];
+const ADD_ORDER: ElementType[] = ['button', 'panel', 'text', 'image', 'item', 'character', 'input', 'system'];
 
 function round(n: number, snap: boolean) {
   return snap ? Math.round(n * 2) / 2 : Math.round(n * 10) / 10;
 }
 
 /** 画面の編集。mutate は下書きの中の Screen を返す（無ければ作る） */
-export function ScreenEditor({ screen: screenProp, mutate, note }: { screen?: Screen; mutate: (d: Scenario) => Screen; note?: ReactNode }) {
+/** hud：共通ボタンの画面（背景なし・システムボタンを置ける） */
+export function ScreenEditor({ screen: screenProp, mutate, note, hud }: { screen?: Screen; mutate: (d: Scenario) => Screen; note?: ReactNode; hud?: boolean }) {
   const ed = useEd();
   const { sc } = ed;
   const screen = screenProp ?? { elements: [] };
@@ -172,7 +173,7 @@ export function ScreenEditor({ screen: screenProp, mutate, note }: { screen?: Sc
       <div>
         <div className="screen-toolbar">
           <span className="small muted">追加：</span>
-          {ADD_ORDER.map((t) => (
+          {ADD_ORDER.filter((t) => t !== 'system' || hud).map((t) => (
             <button key={t} className="btn btn-sm" onClick={() => add(t)} title={`${ELEMENT_LABEL[t]}を追加`}>
               ＋ {ELEMENT_LABEL[t]}
             </button>
@@ -184,8 +185,12 @@ export function ScreenEditor({ screen: screenProp, mutate, note }: { screen?: Sc
           )}
         </div>
         <div className="screen-toolbar">
-          <span className="small muted">背景：</span>
-          <AssetSelect kind="image" value={screen.background} onChange={(v) => updScreen((_, scr) => (scr.background = v))} noneLabel="（背景なし）" />
+          {!hud && (
+            <>
+              <span className="small muted">背景：</span>
+              <AssetSelect kind="image" value={screen.background} onChange={(v) => updScreen((_, scr) => (scr.background = v))} noneLabel="（背景なし）" />
+            </>
+          )}
           <span className="spacer" />
           <span className="small muted">表示：</span>
           <select className="select select-sm" style={{ width: 'auto' }} value={previewAs} onChange={(e) => setPreviewAs(e.target.value)}>
@@ -335,6 +340,33 @@ function ElementProps(p: {
         <TextInput value={el.name} onChange={(v) => upd((x) => (x.name = v || undefined), 'name')} placeholder={el.label} />
       </Field>
 
+      {el.type === 'system' && (
+        <>
+          <Field label="ボタンの役目">
+            <Select
+              value={el.sys ?? 'docs'}
+              onChange={(v) =>
+                upd((x) => {
+                  const k = v as SystemKind;
+                  // 文字が前の役目のままなら、新しい役目の名前にする
+                  if (!x.label || x.label === SYSTEM_LABEL[x.sys ?? 'docs']) x.label = SYSTEM_LABEL[k];
+                  x.sys = k;
+                })
+              }
+              options={(Object.keys(SYSTEM_LABEL) as SystemKind[]).map((k) => [k, SYSTEM_LABEL[k]])}
+            />
+          </Field>
+          <div className="field-help mb">{SYSTEM_HELP[el.sys ?? 'docs']}</div>
+          {el.sys !== 'timer' && (
+            <Field label="ボタンの文字">
+              <TextInput value={el.label} onChange={(v) => upd((x) => (x.label = v), 'label')} placeholder={SYSTEM_LABEL[el.sys ?? 'docs']} />
+            </Field>
+          )}
+          <Field label="ボタンの画像（任意）">
+            <AssetSelect kind="image" value={el.asset} onChange={(v) => upd((x) => (x.asset = v))} />
+          </Field>
+        </>
+      )}
       {(el.type === 'button' || el.type === 'text' || el.type === 'panel' || el.type === 'input') && (
         <Field label={el.type === 'text' ? '文章' : el.type === 'input' ? '入力欄の案内（例：扉の番号）' : el.type === 'panel' ? 'マウスを乗せた時の表示' : 'ボタンの文字'}>
           {el.type === 'text' ? (

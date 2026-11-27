@@ -58,7 +58,8 @@ const Pct = z.number().min(-50).max(150);
 
 const ElementZ = z.looseObject({
   id: Id,
-  type: z.enum(['button', 'image', 'text', 'item', 'panel', 'character', 'input']),
+  type: z.enum(['button', 'image', 'text', 'item', 'panel', 'character', 'input', 'system']),
+  sys: z.enum(['docs', 'chars', 'notes', 'log', 'chat', 'settings', 'ready', 'advance', 'voice', 'timer']).optional(),
   name: z.string().optional(),
   x: Pct,
   y: Pct,
@@ -194,6 +195,7 @@ export const ScenarioZ = z.looseObject({
     }),
   ),
   phases: z.array(PhaseZ),
+  hud: z.looseObject({ background: z.string().optional(), elements: z.array(ElementZ) }).optional(),
   locations: z
     .array(
       z.looseObject({

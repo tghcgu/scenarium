@@ -1,7 +1,7 @@
 // 基本設定・キャラクター・情報アイテム・素材・変数
 import { useState } from 'react';
 import type { Character, Item, ItemKind, Location, Variable } from '../../../shared/scenario';
-import { createLocation, ITEM_KIND_LABEL, newId } from '../../../shared/scenario';
+import { createLocation, defaultHud, ITEM_KIND_LABEL, newId } from '../../../shared/scenario';
 import { ActionsEditor, ConditionEditor } from './ActionsEditor';
 import { ScreenEditor } from './ScreenEditor';
 import { api } from '../lib/api';
@@ -576,6 +576,36 @@ export function LocationsEditor() {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- 共通ボタン
+export function HudEditor() {
+  const { sc, update } = useEd();
+  const custom = !!sc.hud;
+  return (
+    <div className="ed-page ed-page-wide">
+      <div className="ed-h1">共通ボタン</div>
+      <p className="small muted mb">
+        すべての画面の上に出るボタンです。資料・キャラ・メモ・設定・準備完了・次へ などを、好きな位置・大きさ・色で置けます。いらないボタンは消せます。PLの画面には、ここに置いたボタンとフェーズ・場所の画面だけが出ます（右側の欄はありません）。
+      </p>
+      <ScreenEditor
+        screen={sc.hud ?? defaultHud()}
+        mutate={(d) => (d.hud ??= defaultHud())}
+        hud
+        note="「＋ システムボタン」で追加し、右の「ボタンの役目」で種類を選びます。準備完了・次へ・タイマーなどは、使える時だけ表示されます。"
+      />
+      {custom && (
+        <button
+          className="btn btn-sm mt"
+          onClick={() => {
+            if (confirm('共通ボタンを最初の配置に戻しますか？')) update((d) => (d.hud = undefined));
+          }}
+        >
+          最初の配置に戻す
+        </button>
+      )}
     </div>
   );
 }

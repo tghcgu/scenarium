@@ -92,7 +92,36 @@ export interface Variable {
 // 画面（好きな位置に置けるボタン・画像・テキストなど）
 // ---------------------------------------------------------------------
 
-export type ElementType = 'button' | 'image' | 'text' | 'item' | 'panel' | 'character' | 'input';
+export type ElementType = 'button' | 'image' | 'text' | 'item' | 'panel' | 'character' | 'input' | 'system';
+
+/** システムボタン：資料やメモを開く・準備完了・次へ など。作者が好きな位置・見た目で置ける */
+export type SystemKind = 'docs' | 'chars' | 'notes' | 'log' | 'chat' | 'settings' | 'ready' | 'advance' | 'voice' | 'timer';
+
+export const SYSTEM_LABEL: Record<SystemKind, string> = {
+  docs: '資料',
+  chars: 'キャラ',
+  notes: 'メモ',
+  log: 'ログ',
+  chat: 'チャット',
+  settings: '設定',
+  ready: '準備完了',
+  advance: '次へ',
+  voice: 'ボイスに入る',
+  timer: 'タイマー',
+};
+
+export const SYSTEM_HELP: Record<SystemKind, string> = {
+  docs: '自分のHO・目標・手に入れた情報や資料を開く',
+  chars: 'キャラクターの紹介を開く',
+  notes: '自分だけのメモを開く',
+  log: 'これまでの出来事を開く',
+  chat: '文字のチャットを開く',
+  settings: '音量（BGM・効果音）と全画面表示',
+  ready: '準備完了／取り消し（準備完了で進むフェーズの時だけ出ます）',
+  advance: '次へ進む（その人が進められる時だけ出ます。台本の文章はテキスト欄のクリックで進みます）',
+  voice: 'Discordのボイスチャンネルを開く（Discordと連携した部屋だけ出ます）',
+  timer: '残り時間（タイマーが動いている時だけ出ます）',
+};
 
 export interface ElementStyle {
   bg?: string;
@@ -108,6 +137,7 @@ export interface ElementStyle {
 export interface ScreenElement {
   id: string;
   type: ElementType;
+  sys?: SystemKind; // システムボタンの種類
   name?: string; // エディター上の名前
   x: number; // 画面に対する%（左上基準）
   y: number;
@@ -245,6 +275,8 @@ export interface Scenario {
   variables: Variable[];
   phases: Phase[];
   locations?: Location[];
+  /** 全フェーズ共通の画面（資料・設定などのボタン）。無ければ defaultHud() */
+  hud?: Screen;
 }
 
 // =====================================================================
@@ -287,6 +319,7 @@ export const ELEMENT_LABEL: Record<ElementType, string> = {
   panel: '透明パネル',
   character: 'キャラクター',
   input: '解答入力',
+  system: 'システムボタン',
 };
 
 export const ITEM_KIND_LABEL: Record<ItemKind, string> = {
@@ -415,7 +448,26 @@ export function createElement(type: ElementType, x = 40, y = 40): ScreenElement 
       return { ...el, w: 18, h: 48 };
     case 'input':
       return { ...el, w: 30, h: 10, label: '答えを入力', answers: [], once: 'global', onClick: [], onWrong: [], style: { bg: '#222224', fg: '#ffffff', size: 3.2, radius: 2 } };
+    case 'system':
+      return { ...el, w: 9, h: 6.5, sys: 'docs', label: SYSTEM_LABEL.docs, style: { bg: '#1c1c1e', fg: '#ffffff', size: 2.6, radius: 2 } };
   }
+}
+
+/** 共通の画面（全フェーズの上に出るボタン）の最初の配置。作者が動かしたり、消したり、見た目を変えたりできる */
+export function defaultHud(): Screen {
+  const st: ElementStyle = { bg: '#1c1c1e', fg: '#ffffff', size: 2.6, radius: 2 };
+  const b = (id: string, sys: SystemKind, x: number, y: number, w: number, h: number, style: ElementStyle = st): ScreenElement => ({ id, type: 'system', sys, label: SYSTEM_LABEL[sys], x, y, w, h, style });
+  return {
+    elements: [
+      b('hud_timer', 'timer', 44.5, 2, 11, 6.5, { ...st, size: 3.4 }),
+      b('hud_docs', 'docs', 61, 2, 8.5, 6.5),
+      b('hud_chars', 'chars', 70.5, 2, 8.5, 6.5),
+      b('hud_notes', 'notes', 80, 2, 8.5, 6.5),
+      b('hud_settings', 'settings', 89.5, 2, 8.5, 6.5),
+      b('hud_ready', 'ready', 61, 89, 18, 8, { ...st, size: 3, bg: '#2f2f33' }),
+      b('hud_advance', 'advance', 80, 89, 18, 8, { bg: '#c8a03c', fg: '#17140c', size: 3, radius: 2 }),
+    ],
+  };
 }
 
 export function createLocation(name = '新しい場所'): Location {

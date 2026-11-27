@@ -17,6 +17,7 @@ import type {
   VarV,
   VoteV,
 } from '../../shared/protocol';
+import type { ScreenElement } from '../../shared/scenario';
 import type { Member, Room } from './room';
 
 export interface ViewOptions {
@@ -150,16 +151,14 @@ export function buildView(room: Room, me: Member, opts: ViewOptions): PlayView {
     };
   }
 
-  // 画面（ボタンなど）。探索フェーズなら今いる場所の画面
-  let screen: ScreenV | undefined;
-  const sf = room.screenFor(viewer);
-  if (sf && (sf.screen.elements.length || sf.screen.background || sf.location)) {
+  // 画面の要素を、この人に見せてよい形にする（フェーズ・場所の画面と、共通の画面で使う）
+  const toElements = (key: string, list: ScreenElement[]): ElementV[] => {
     const elements: ElementV[] = [];
-    for (const el of sf.screen.elements) {
+    for (const el of list) {
       const visible = gmView || room.elementVisible(el, viewer);
       if (!visible) continue;
       const strict = room.elementVisible(el, viewer, true);
-      const st = room.elementState(sf.key, el, viewer);
+      const st = room.elementState(key, el, viewer);
       const enabled = room.elementEnabled(el, viewer);
       let item: ElementV['item'];
       if (el.item) {
@@ -173,6 +172,7 @@ export function buildView(room: Room, me: Member, opts: ViewOptions): PlayView {
       elements.push({
         id: el.id,
         type: el.type,
+        sys: el.sys,
         x: el.x,
         y: el.y,
         w: el.w,
@@ -191,6 +191,14 @@ export function buildView(room: Room, me: Member, opts: ViewOptions): PlayView {
         remaining: st.remaining,
       });
     }
+    return elements;
+  };
+
+  // 画面（ボタンなど）。探索フェーズなら今いる場所の画面
+  let screen: ScreenV | undefined;
+  const sf = room.screenFor(viewer);
+  if (sf && (sf.screen.elements.length || sf.screen.background || sf.location)) {
+    const elements = toElements(sf.key, sf.screen.elements);
     screen = { bg: url(sf.location ? sf.screen.background : (d.screenBg ?? sf.screen.background)), elements };
   } else if (ph && d.screenBg) {
     screen = { bg: url(d.screenBg), elements: [] };
@@ -398,6 +406,7 @@ export function buildView(room: Room, me: Member, opts: ViewOptions): PlayView {
     phases: gmView || tester ? sc.phases.map((p, index) => ({ id: p.id, name: p.name, kind: p.kind, index })) : undefined,
     script,
     screen,
+    hud: toElements('hud', room.hudScreen().elements),
     location,
     locations,
     moveMenu: ph?.kind === 'explore' ? ph.explore?.menu === true : undefined,

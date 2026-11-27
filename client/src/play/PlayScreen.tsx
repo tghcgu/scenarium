@@ -1,5 +1,5 @@
 // プレイ画面の全体レイアウト
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState } from 'react';
 import type { PlayView, TimerV } from '../../../shared/protocol';
 import { audio } from '../lib/audio';
 import type { Act, ConnStatus, PopupFx, RoomHandle } from '../lib/room';
@@ -7,6 +7,8 @@ import { cx, fmtTime } from '../lib/util';
 import { Modal } from '../ui/Modal';
 import { RichText } from '../ui/RichText';
 import { GmPanel } from './GmPanel';
+import { HudLayer, PANEL_TITLE, type PanelKind } from './Hud';
+import { SettingsBody, SettingsMenu } from './Settings';
 import { CharactersPanel, ChatPanel, DocsPanel, ItemModal, LogPanel, NotesPanel } from './SidePanel';
 import { charOf, Stage } from './Stage';
 
@@ -25,59 +27,6 @@ function Timer({ timer, now }: { timer: TimerV; now: () => number }) {
       {!timer.running && '停止中 '}
       {fmtTime(left)}
     </span>
-  );
-}
-
-/** 設定：PLに見せるのは音量（BGM・効果音）と全画面表示だけ */
-function SettingsMenu() {
-  const [open, setOpen] = useState(false);
-  const [fullscreen, setFullscreen] = useState(!!document.fullscreenElement);
-  const ref = useRef<HTMLDivElement>(null);
-  useSyncExternalStore(
-    (f) => audio.subscribe(f),
-    () => `${audio.bgmVolume}|${audio.seVolume}`,
-  );
-  useEffect(() => {
-    const onChange = () => setFullscreen(!!document.fullscreenElement);
-    document.addEventListener('fullscreenchange', onChange);
-    return () => document.removeEventListener('fullscreenchange', onChange);
-  }, []);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
-  }, [open]);
-  const toggleFullscreen = () => {
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void document.documentElement.requestFullscreen().catch(() => {});
-  };
-  const slider = (label: string, value: number, set: (v: number) => void) => (
-    <label className="settings-row">
-      <span>{label}</span>
-      <input type="range" min={0} max={1} step={0.05} value={value} onChange={(e) => set(Number(e.target.value))} />
-      <span className="settings-val">{value > 0 ? Math.round(value * 100) : 'なし'}</span>
-    </label>
-  );
-  return (
-    <div className="settings" ref={ref}>
-      <button className={cx('btn btn-sm btn-ghost', open && 'btn-on')} onClick={() => setOpen(!open)}>
-        設定
-      </button>
-      {open && (
-        <div className="settings-pop">
-          {slider('BGM', audio.bgmVolume, (v) => audio.setBgmVolume(v))}
-          {slider('効果音', audio.seVolume, (v) => audio.setSeVolume(v))}
-          {document.fullscreenEnabled && (
-            <button className="btn btn-sm btn-block" onClick={toggleFullscreen}>
-              {fullscreen ? '全画面表示をやめる' : '全画面表示'}
-            </button>
-          )}
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -233,6 +182,58 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
   const item = openItem ? (view.items.find((i) => i.id === openItem) ?? view.gm?.items.find((i) => i.id === openItem)) : undefined;
   const popup = popups[0];
 
+  const [panel, setPanel] = useState<PanelKind | null>(null);
+  useEffect(() => {
+    if (panel === 'chat') setSeenChat(lastChat?.id);
+    if (panel === 'docs') setSeenItems(view.items.length);
+  }, [panel, lastChat?.id, view.items.length]);
+  const panelUnreadChat = panel !== 'chat' && !!lastChat && lastChat.id !== seenChat && lastChat.from !== view.me.memberId;
+  const panelNewItems = panel !== 'docs' && view.items.length > seenItems;
+  const gmLayout = view.me.gm;
+  const hud = (
+    <HudLayer
+      view={view}
+      act={act}
+      now={now}
+      badges={{ docs: gmLayout ? false : panelNewItems, chat: gmLayout ? false : panelUnreadChat }}
+      host={control && !gmLayout}
+      onPanel={setPanel}
+      onOpenItem={setOpenItem}
+    />
+  );
+  const modals = (
+    <>
+      {panel && (
+        <Modal open onClose={() => setPanel(null)} title={PANEL_TITLE[panel]} size={panel === 'settings' ? 'sm' : 'md'}>
+          <div className={cx('panel-modal', panel === 'chat' && 'panel-modal-chat')}>
+            {panel === 'docs' && <DocsPanel view={view} onOpenItem={setOpenItem} />}
+            {panel === 'chars' && <CharactersPanel view={view} act={act} />}
+            {panel === 'notes' && <NotesPanel view={view} act={act} />}
+            {panel === 'log' && <LogPanel view={view} />}
+            {panel === 'chat' && <ChatPanel view={view} act={act} />}
+            {panel === 'settings' && <SettingsBody />}
+            {panel === 'gm' && control && <GmPanel view={view} act={act} inviteUrl={inviteUrl} />}
+          </div>
+        </Modal>
+      )}
+      {item && <ItemModal item={item} view={view} act={act} onClose={() => setOpenItem(null)} />}
+      {popup && !item && <PopupModal key={popup.id} popup={popup} view={view} act={act} onClose={() => dismissPopup(popup.id)} />}
+      {status === 'disconnected' && <div className="connection-bar">接続が切れました。再接続しています…</div>}
+    </>
+  );
+
+  // PL（GMレスの進行役も）：画面だけ。資料・メモ・設定などは、作者が画面に置いたボタンから開く
+  if (!gmLayout)
+    return (
+      <div className="play-solo">
+        <div className="stage-wrap">
+          <Stage view={view} act={act} now={now} inviteUrl={inviteUrl} onOpenItem={setOpenItem} overlay={hud} />
+        </div>
+        {modals}
+      </div>
+    );
+
+  // GM：画面＋右の進行パネル
   const tabs: [Tab, string, boolean?][] = [
     ['docs', '資料', newItems],
     ['chars', 'キャラ'],
@@ -248,7 +249,7 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
       <div className="play-main">
         <div className="play-center">
           <div className="stage-wrap">
-            <Stage view={view} act={act} now={now} inviteUrl={inviteUrl} onOpenItem={setOpenItem} />
+            <Stage view={view} act={act} now={now} inviteUrl={inviteUrl} onOpenItem={setOpenItem} overlay={hud} />
           </div>
           <BottomBar view={view} act={act} setViewAs={room.setViewAs} />
         </div>
@@ -271,9 +272,7 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
           </div>
         </aside>
       </div>
-      {item && <ItemModal item={item} view={view} act={act} onClose={() => setOpenItem(null)} />}
-      {popup && !item && <PopupModal key={popup.id} popup={popup} view={view} act={act} onClose={() => dismissPopup(popup.id)} />}
-      {status === 'disconnected' && <div className="connection-bar">接続が切れました。再接続しています…</div>}
+      {modals}
     </div>
   );
 }

@@ -10,7 +10,7 @@ import { Modal } from '../ui/Modal';
 import { toast } from '../ui/Toasts';
 import { EdContext, type EditorCtx, type UpdateOpts } from './context';
 import { PhaseEditor } from './PhaseEditor';
-import { AssetsEditor, CharactersEditor, ItemsEditor, LocationsEditor, MetaEditor, VariablesEditor } from './sections';
+import { AssetsEditor, CharactersEditor, HudEditor, ItemsEditor, LocationsEditor, MetaEditor, VariablesEditor } from './sections';
 
 type SaveState = 'saved' | 'dirty' | 'saving' | 'error';
 
@@ -500,6 +500,7 @@ export function EditorPage({ id }: { id: string }) {
             {navItem('chars', 'キャラクター', sc.characters.length)}
             {navItem('items', '情報・アイテム', sc.items.length)}
             {navItem('locs', '場所', (sc.locations ?? []).length)}
+            {navItem('hud', '共通ボタン')}
             {navItem('assets', '素材', sc.assets.length)}
             {navItem('vars', '変数・フラグ', sc.variables.length)}
             <div className="ed-nav-h">
@@ -588,6 +589,7 @@ export function EditorPage({ id }: { id: string }) {
             {section === 'chars' && <CharactersEditor />}
             {section === 'items' && <ItemsEditor />}
             {section === 'locs' && <LocationsEditor />}
+            {section === 'hud' && <HudEditor />}
             {section === 'assets' && <AssetsEditor />}
             {section === 'vars' && <VariablesEditor />}
             {phaseId && (

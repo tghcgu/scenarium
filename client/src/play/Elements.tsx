@@ -19,6 +19,8 @@ export interface ElementVisualProps {
   remaining?: number;
   editor?: boolean;
   hiddenFromMe?: boolean;
+  badge?: boolean; // 新しい物がある印（システムボタン）
+  on?: boolean; // 押している状態（準備完了など）
   onClick?: () => void;
   onAnswer?: (text: string) => Promise<boolean> | void;
 }
@@ -29,7 +31,8 @@ export function elementCss(type: ElementType, s?: ElementStyle): CSSProperties {
   if (s.bg && type !== 'panel' && type !== 'text' && type !== 'image' && type !== 'character') css.background = s.bg;
   if (s.bg && type === 'text') css.background = s.bg;
   if (s.fg) css.color = s.fg;
-  if (s.size) css.fontSize = `${s.size}cqh`;
+  // システムボタンは小さい画面でも読めるように、最低の大きさを決めておく
+  if (s.size) css.fontSize = type === 'system' ? `max(${s.size}cqh, 11px)` : `${s.size}cqh`;
   if (s.radius != null) css.borderRadius = `${s.radius * 0.1}cqh`;
   if (s.opacity != null) css.opacity = s.opacity;
   if (s.border) css.border = s.border;
@@ -73,6 +76,19 @@ export function ElementVisual(p: ElementVisualProps) {
   const hidden = p.hiddenFromMe ? 'el-hidden-gm' : undefined;
 
   switch (p.type) {
+    case 'system':
+      return (
+        <div
+          className={cx('el el-button el-system', s?.shadow && 'el-shadow', p.on && 'el-on', hidden)}
+          style={{ background: '#1c1c1e', color: '#fff', borderRadius: '0.2cqh', ...css }}
+          onClick={p.editor ? undefined : p.onClick}
+          role={p.editor ? undefined : 'button'}
+        >
+          {p.image && <img src={p.image} alt="" style={{ maxHeight: '70%', maxWidth: '90%', objectFit: 'contain' }} />}
+          {p.label && <span className="el-system-label">{p.label}</span>}
+          {p.badge && <span className="el-badge" />}
+        </div>
+      );
     case 'button':
       return (
         <div

@@ -1,5 +1,5 @@
 // ADV風のステージ（16:9）。背景・画面の要素・立ち絵・テキストウィンドウ・各フェーズの窓
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CharacterV, PlayView, ScriptLineV } from '../../../shared/protocol';
 import type { Act } from '../lib/room';
 import { copyText, cx, fmtTime } from '../lib/util';
@@ -466,12 +466,15 @@ export function Stage({
   now,
   inviteUrl,
   onOpenItem,
+  overlay,
 }: {
   view: PlayView;
   act: Act;
   now: () => number;
   inviteUrl: string;
   onOpenItem: (itemId: string) => void;
+  /** 画面の一番上に重ねる物（共通の画面のボタン） */
+  overlay?: ReactNode;
 }) {
   const r = view.room;
   const ph = view.phase;
@@ -554,10 +557,11 @@ export function Stage({
         </>
       )}
       {r.status === 'ended' && endHidden && (
-        <button className="btn btn-sm" style={{ position: 'absolute', right: 10, top: 10, zIndex: 9 }} onClick={() => setEndHidden(false)}>
+        <button className="btn btn-sm" style={{ position: 'absolute', right: '2%', top: '11%', zIndex: 9 }} onClick={() => setEndHidden(false)}>
           エンドカード
         </button>
       )}
+      {overlay}
     </div>
   );
 }
