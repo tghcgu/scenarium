@@ -1,8 +1,8 @@
-// 部屋への接続（Socket.IO）
+// 部屋との同期（約1.5秒ごとに変化を確認するポーリング）
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { io, type Socket } from 'socket.io-client';
 import type { Ack, ClientAction, FxEvent, ItemV, PlayView } from '../../../shared/protocol';
 import { toast } from '../ui/Toasts';
+import { loginUrl } from './api';
 import { audio } from './audio';
 
 export interface PopupFx {
@@ -13,66 +13,151 @@ export interface PopupFx {
   item?: ItemV;
 }
 
-export type ConnStatus = 'idle' | 'connecting' | 'connected' | 'disconnected' | 'auth' | 'kicked';
+export type ConnStatus = 'connecting' | 'connected' | 'disconnected' | 'kicked' | 'notMember' | 'notFound';
 
+interface Payload {
+  changed: boolean;
+  version: number;
+  view?: PlayView;
+  fx?: { seq: number; fx: FxEvent }[];
+  fxSeq?: number;
+}
+
+const POLL_MS = 1500;
+const HIDDEN_POLL_MS = 5000;
+const FULL_REFRESH_MS = 20000;
 let popupSeq = 0;
 
-export function useRoom(code: string, token: string | null) {
+export function useRoom(code: string, enabled: boolean) {
   const [view, setView] = useState<PlayView | null>(null);
-  const [status, setStatus] = useState<ConnStatus>('idle');
+  const [status, setStatus] = useState<ConnStatus>('connecting');
   const [popups, setPopups] = useState<PopupFx[]>([]);
-  const sockRef = useRef<Socket | null>(null);
-  const offsetRef = useRef(0);
+  const [viewAs, setViewAsState] = useState<string | undefined>(undefined);
+  const s = useRef({ version: -1, lastFx: -1, offset: 0, wasMember: false, viewAs: undefined as string | undefined, busy: false, fullAt: 0, wake: () => {} });
 
-  useEffect(() => {
-    if (!token) return;
-    setStatus('connecting');
-    const s = io({ auth: { code, token }, transports: ['websocket', 'polling'] });
-    sockRef.current = s;
-    s.on('connect', () => setStatus('connected'));
-    s.on('disconnect', () => setStatus((st) => (st === 'kicked' || st === 'auth' ? st : 'disconnected')));
-    s.on('connect_error', (e) => {
-      if (e.message === 'auth') {
-        setStatus('auth');
-        s.close();
-      } else setStatus('disconnected');
-    });
-    s.on('view', (v: PlayView) => {
-      offsetRef.current = v.serverTime - Date.now();
-      setView(v);
-    });
-    s.on('fx', (f: FxEvent) => {
-      if (f.kind === 'popup') setPopups((p) => [...p, { id: ++popupSeq, title: f.title, text: f.text, image: f.image, item: f.item }]);
-      else if (f.kind === 'toast') toast(f.text, f.level);
-      else if (f.kind === 'se') audio.se(f.url);
-      else if (f.kind === 'kicked') {
-        setStatus('kicked');
-        s.close();
-      }
-    });
-    return () => {
-      s.close();
-      sockRef.current = null;
-    };
-  }, [code, token]);
-
-  const act = useCallback(async (a: ClientAction, opts?: { silent?: boolean }): Promise<Ack> => {
-    const s = sockRef.current;
-    if (!s || !s.connected) {
-      if (!opts?.silent) toast('サーバーに接続されていません', 'error');
-      return { ok: false, error: '接続されていません' };
-    }
-    const r = await new Promise<Ack>((resolve) =>
-      s.timeout(10000).emit('act', a, (err: Error | null, ack: Ack) => resolve(err ? { ok: false, error: 'サーバーから応答がありません' } : ack)),
-    );
-    if (!r.ok && !opts?.silent) toast(r.error, 'error');
-    return r;
+  const handleFx = useCallback((f: FxEvent) => {
+    if (f.kind === 'popup') setPopups((p) => [...p, { id: ++popupSeq, title: f.title, text: f.text, image: f.image, item: f.item }]);
+    else if (f.kind === 'toast') toast(f.text, f.level);
+    else if (f.kind === 'se') audio.se(f.url);
+    else if (f.kind === 'kicked') setStatus('kicked');
   }, []);
 
-  const now = useCallback(() => Date.now() + offsetRef.current, []);
+  const apply = useCallback(
+    (p: Payload) => {
+      const st = s.current;
+      if (!p.changed) return;
+      st.version = p.version;
+      if (p.view) {
+        st.offset = p.view.serverTime - Date.now();
+        st.wasMember = true;
+        setView(p.view);
+      }
+      for (const f of p.fx ?? []) {
+        if (f.seq <= st.lastFx) continue;
+        st.lastFx = f.seq;
+        handleFx(f.fx);
+      }
+      if (p.fxSeq != null && p.fxSeq > st.lastFx) st.lastFx = p.fxSeq;
+    },
+    [handleFx],
+  );
+
+  useEffect(() => {
+    if (!enabled) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const st = s.current;
+    const poll = async () => {
+      if (stopped || st.busy) return;
+      st.busy = true;
+      const full = Date.now() - st.fullAt > FULL_REFRESH_MS;
+      const q = new URLSearchParams({ v: String(full ? -1 : st.version), fx: String(st.lastFx) });
+      if (st.viewAs) q.set('as', st.viewAs);
+      try {
+        const res = await fetch(`/api/rooms/${code}/state?${q}`, { credentials: 'same-origin' });
+        if (res.status === 401) {
+          location.href = loginUrl();
+          return;
+        }
+        if (res.status === 403) {
+          setStatus(st.wasMember ? 'kicked' : 'notMember');
+          stopped = true;
+          return;
+        }
+        if (res.status === 404) {
+          setStatus('notFound');
+          stopped = true;
+          return;
+        }
+        if (!res.ok) throw new Error(String(res.status));
+        if (full) st.fullAt = Date.now();
+        apply((await res.json()) as Payload);
+        setStatus('connected');
+      } catch {
+        setStatus('disconnected');
+      } finally {
+        st.busy = false;
+        if (!stopped) {
+          clearTimeout(timer);
+          timer = setTimeout(poll, document.hidden ? HIDDEN_POLL_MS : POLL_MS);
+        }
+      }
+    };
+    st.wake = () => {
+      clearTimeout(timer);
+      void poll();
+    };
+    void poll();
+    const onVis = () => {
+      if (!document.hidden) st.wake();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [code, enabled, apply]);
+
+  const act = useCallback(
+    async (a: ClientAction, opts?: { silent?: boolean }): Promise<Ack> => {
+      const st = s.current;
+      try {
+        const res = await fetch(`/api/rooms/${code}/act`, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ a, as: st.viewAs, fx: st.lastFx }),
+        });
+        const j = (await res.json().catch(() => ({}))) as Payload & { ok?: boolean; error?: string; data?: unknown; voiceWarning?: string };
+        if (!res.ok || j.ok === false) {
+          const error = j.error ?? `エラー（${res.status}）`;
+          if (!opts?.silent) toast(error, 'error');
+          if (res.status === 403) setStatus('kicked');
+          return { ok: false, error };
+        }
+        apply(j);
+        if (j.voiceWarning) toast(j.voiceWarning, 'info');
+        return { ok: true, data: j.data };
+      } catch {
+        if (!opts?.silent) toast('サーバーに接続できません', 'error');
+        return { ok: false, error: '接続できません' };
+      }
+    },
+    [code, apply],
+  );
+
+  const setViewAs = useCallback((memberId: string | undefined) => {
+    s.current.viewAs = memberId;
+    s.current.version = -1;
+    setViewAsState(memberId);
+    s.current.wake();
+  }, []);
+
+  const now = useCallback(() => Date.now() + s.current.offset, []);
   const dismissPopup = useCallback((id: number) => setPopups((p) => p.filter((x) => x.id !== id)), []);
 
-  return { view, status, act, now, popups, dismissPopup };
+  return { view, status, act, now, popups, dismissPopup, viewAs, setViewAs };
 }
 
 export type RoomHandle = ReturnType<typeof useRoom>;

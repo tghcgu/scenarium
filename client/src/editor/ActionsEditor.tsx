@@ -1,9 +1,10 @@
 // 処理（Action）・条件（Condition）・次へ（Next）の編集
 import type { Action, ActionType, Cmp, Condition, Next, VarValue } from '../../../shared/scenario';
 import { useEd } from './context';
-import { AssetSelect, CharSelect, ItemSelect, NumInput, PhaseSelect, Select, TargetSelect, TextArea, TextInput, VarSelect } from './fields';
+import { AssetSelect, CharSelect, ItemSelect, LocationSelect, NumInput, PhaseSelect, Select, TargetSelect, TextArea, TextInput, VarSelect } from './fields';
 
 export const ACTION_LABEL: Record<ActionType, string> = {
+  move: '場所へ移動（画面とDiscordのボイス）',
   give: '情報・アイテムを渡す',
   reveal: '全体に公開する',
   take: '回収する',
@@ -53,6 +54,8 @@ function defaultAction(t: ActionType): Action {
       return { do: 'timer', op: 'start', seconds: 300 };
     case 'discord':
       return { do: 'discord', voice: 'main' };
+    case 'move':
+      return { do: 'move', location: '', who: 'actor' };
   }
 }
 
@@ -118,6 +121,13 @@ function ActionFields({ a, onChange }: { a: Action; onChange: (a: Action) => voi
       );
     case 'goto':
       return <PhaseSelect value={a.phase} onChange={(phase) => onChange({ ...a, phase })} />;
+    case 'move':
+      return (
+        <div className="grid2">
+          <LocationSelect value={a.location} onChange={(location) => onChange({ ...a, location })} />
+          <CharSelect value={a.who ?? 'actor'} onChange={(who) => onChange({ ...a, who })} extra={[['actor', '押した人（選んだ人）'], ['all', '全員']]} playableOnly />
+        </div>
+      );
     case 'next':
       return null;
     case 'bgm':
@@ -232,6 +242,7 @@ const COND_LABEL: Record<CondOp, string> = {
   vote: '投票の結果',
   clicked: 'ボタンが押された',
   visited: 'フェーズを通った',
+  at: 'その場所にいる',
   and: 'すべて満たす',
   or: 'どれかを満たす',
   not: '〜ではない',
@@ -259,6 +270,8 @@ function defaultCond(op: Condition['op']): Condition {
       return { op: 'clicked', element: '', char: 'any' };
     case 'visited':
       return { op: 'visited', phase: '' };
+    case 'at':
+      return { op: 'at', location: '', char: 'actor' };
     case 'and':
       return { op: 'and', conds: [] };
     case 'or':
@@ -333,6 +346,12 @@ export function ConditionEditor({ value, onChange, allowNone }: { value: Conditi
         </div>
       )}
       {value?.op === 'visited' && <PhaseSelect value={value.phase} onChange={(phase) => onChange({ ...value, phase })} />}
+      {value?.op === 'at' && (
+        <div className="grid2">
+          <LocationSelect value={value.location} onChange={(location) => onChange({ ...value, location })} />
+          <CharSelect value={value.char ?? 'actor'} onChange={(char) => onChange({ ...value, char })} extra={[['actor', '押した人が']]} playableOnly />
+        </div>
+      )}
       {(value?.op === 'and' || value?.op === 'or') && (
         <div className="act-nested">
           {value.conds.map((c, i) => (

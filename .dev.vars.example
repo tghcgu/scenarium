@@ -1,0 +1,13 @@
+# ローカル開発用の設定（このファイルを .dev.vars という名前でコピー。.dev.vars は GitHub に上がりません）
+
+# ローカルだけの仮ログイン（Discordアプリなしで試せる）。本番では設定しないこと
+DEV_LOGIN=1
+
+# セッションと素材URLの署名に使う秘密の値（ローカル用。何でもよい）
+APP_SECRET=local-dev-secret-change-me
+
+# ローカルでも本物のDiscordログイン・Botを試すなら（Developer Portal のアプリの値）
+DISCORD_CLIENT_ID=
+DISCORD_CLIENT_SECRET=
+DISCORD_PUBLIC_KEY=
+DISCORD_TOKEN=

@@ -1,13 +1,14 @@
 // =====================================================================
 // 部屋（1回のプレイ）のゲームエンジン。状態はすべてサーバーが持つ。
 // =====================================================================
-import { randomBytes } from 'node:crypto';
 import type {
   Action,
   AdvanceMode,
   Condition,
+  Location,
   Phase,
   Scenario,
+  Screen,
   ScreenElement,
   Variable,
   VarValue,
@@ -32,6 +33,7 @@ export interface Member {
   notes: string;
   joinedAt: number;
   virtual?: boolean;
+  location?: string; // 今いる場所（探索フェーズ）
 }
 
 export interface ItemState {
@@ -100,6 +102,7 @@ export interface DiscordLink {
   charVoice: Record<string, string>;
   created: string[];
   muted: string[];
+  locVoice?: Record<string, string>; // 場所ID → ボイスチャンネルID
 }
 
 export interface RoomData {
@@ -132,6 +135,16 @@ export interface RoomData {
   endedAt?: number;
   endingPhase?: string;
   discord?: DiscordLink;
+  /** 届け先ごとの一時的な通知（ポップアップ・効果音など）。ブラウザは seq で新しい物だけ受け取る */
+  fx?: FxRecord[];
+  fxSeq?: number;
+}
+
+export interface FxRecord {
+  seq: number;
+  ts: number;
+  to: string[] | 'all';
+  fx: InternalFx;
 }
 
 export type DiscordEvent =
@@ -142,7 +155,8 @@ export type DiscordEvent =
   | { type: 'mute'; on: boolean }
   | { type: 'members' }
   | { type: 'reveal'; itemId: string }
-  | { type: 'timer' };
+  | { type: 'timer' }
+  | { type: 'moved'; moves: { memberId: string; location: string }[] };
 
 export type InternalFx = FxEvent | { kind: 'item'; itemId: string; title: string; text?: string };
 
@@ -164,12 +178,21 @@ export interface Viewer {
   charId?: string;
 }
 
+function randomBytes(n: number): Uint8Array {
+  const a = new Uint8Array(n);
+  crypto.getRandomValues(a);
+  return a;
+}
+
 export function randomId(bytes = 6) {
-  return randomBytes(bytes).toString('hex');
+  return Array.from(randomBytes(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 function randomToken() {
-  return randomBytes(18).toString('base64url');
+  return btoa(String.fromCharCode(...randomBytes(18)))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
 }
 
 function cleanName(s: string, fallback = '名無し') {
@@ -442,11 +465,16 @@ export class Room {
       charId: input.charId,
     };
     this.d.members.push(m);
-    if (!m.virtual) this.log(`👤 ${m.name} が参加しました`);
+    if (!m.virtual) this.log(`${m.name} が参加しました`);
     this.hooks.discord(this, { type: 'members' });
     this.changed();
     return m;
   }
+  /** 参加者・配役が変わったことをDiscord連携へ知らせる（案内の更新・ボイスの見える範囲） */
+  notifyMembers() {
+    this.hooks.discord(this, { type: 'members' });
+  }
+
   rename(m: Member, name: string) {
     m.name = cleanName(name, m.name);
     this.hooks.discord(this, { type: 'members' });
@@ -471,7 +499,7 @@ export class Room {
     if (!this.sc.phases.length) throw new GameError('このシナリオにはフェーズがありません');
     this.d.status = 'playing';
     this.d.startedAt = Date.now();
-    this.log('🎬 ゲーム開始');
+    this.log('ゲーム開始');
     this.system('ゲームが始まりました');
     this.enterPhase(0);
     this.settle();
@@ -480,10 +508,13 @@ export class Room {
   restart(by: Member) {
     if (!this.canControl(by)) throw new GameError('進行役だけが操作できます');
     resetGameState(this.d);
-    for (const m of this.d.members) m.ready = false;
+    for (const m of this.d.members) {
+      m.ready = false;
+      m.location = undefined;
+    }
     this.programs.clear();
     this.pendingJump = null;
-    this.log('🔄 最初からやり直します');
+    this.log('最初からやり直します');
     this.changed();
   }
 
@@ -538,6 +569,8 @@ export class Room {
     this.hooks.discord(this, { type: 'phase', phase: ph });
     this.runActions(ph.onEnter ?? [], {});
     if (this.pendingJump) return;
+    if (ph.kind === 'explore') this.placeForExplore(ph);
+    if (this.pendingJump) return;
     if (ph.kind === 'script') this.initScript(ph, opts.line);
   }
 
@@ -575,7 +608,7 @@ export class Room {
     this.d.endedAt = Date.now();
     this.d.timer = { running: false };
     this.pendingJump = null;
-    this.log('🏁 ゲーム終了');
+    this.log('ゲーム終了');
     this.system('ゲームが終了しました。おつかれさまでした！');
     this.hooks.discord(this, { type: 'ended' });
   }
@@ -633,7 +666,7 @@ export class Room {
     }
     if (this.pendingJump) {
       this.pendingJump = null;
-      this.log('⚠ フェーズの移動が多すぎるため止めました（分岐の設定を確認してください）', { gmOnly: true });
+      this.log('注意：フェーズの移動が多すぎるため止めました（分岐の設定を確認してください）', { gmOnly: true });
     }
     this.changed();
   }
@@ -665,7 +698,7 @@ export class Room {
     let guard = 0;
     while (s.ip < prog.ops.length) {
       if (guard++ > 20000) {
-        this.log('⚠ 台本が無限ループしています', { gmOnly: true });
+        this.log('注意：台本が無限ループしています', { gmOnly: true });
         break;
       }
       const op = prog.ops[s.ip];
@@ -839,7 +872,7 @@ export class Room {
     s.ip = s.choice!.ip + 1;
     s.choice = null;
     const who = by ? `${this.displayName(by)}が` : 'みんなで';
-    this.log(`👉 ${who}「${opt.label}」を選びました${note}`);
+    this.log(`${who}「${opt.label}」を選びました${note}`);
     this.system(`${who}「${opt.label}」を選びました${note}`);
     this.runActions(opt.actions, { actorChar: by?.charId, actorMember: by?.id });
     if (this.pendingJump) return;
@@ -863,7 +896,7 @@ export class Room {
       const taken = this.memberOfChar(charId);
       if (taken && taken.id !== m.id) throw new GameError(`${ch.name}はすでに${taken.name}さんが選んでいます`);
       m.charId = charId;
-      this.log(`🎭 ${m.name} → ${ch.name}`);
+      this.log(`配役：${m.name} → ${ch.name}`);
     } else {
       m.charId = undefined;
     }
@@ -882,7 +915,7 @@ export class Room {
       if (other && other.id !== m.id) other.charId = undefined;
       if (m.role !== 'player') m.role = 'player';
       m.charId = charId;
-      this.log(`🎭 ${m.name} → ${ch.name}`);
+      this.log(`配役：${m.name} → ${ch.name}`);
     } else m.charId = undefined;
     this.hooks.discord(this, { type: 'members' });
     this.settle();
@@ -928,7 +961,7 @@ export class Room {
     if (m.id === by.id) throw new GameError('自分は退出させられません');
     this.hooks.fx(this, [m.id], { kind: 'kicked' });
     this.d.members = this.d.members.filter((x) => x.id !== memberId);
-    this.log(`🚪 ${m.name} が退出しました`);
+    this.log(`${m.name} が退出しました`);
     this.hooks.discord(this, { type: 'members' });
     this.settle();
   }
@@ -977,7 +1010,7 @@ export class Room {
       }
     }
     const label = v.result ? opts.find((o) => o.id === v.result)?.label : v.result === null ? '決まりませんでした' : '同票（GMが決めます）';
-    this.log(`🗳️ 投票結果：${label}`);
+    this.log(`投票結果：${label}`);
     this.system(`投票結果：${label}`);
     this.hooks.discord(this, { type: 'message', text: `🗳️ 投票結果：**${label}**` });
   }
@@ -1009,7 +1042,7 @@ export class Room {
       v.closed = true;
       v.result = o.id;
       v.tie = undefined;
-      this.log(`🗳️ 投票結果（決定）：${o.label}`);
+      this.log(`投票結果（決定）：${o.label}`);
       this.system(`投票結果：${o.label}`);
     }
     this.settle();
@@ -1018,6 +1051,86 @@ export class Room {
   // -------------------------------------------------------------------
   // 画面のボタン
   // -------------------------------------------------------------------
+  // -------------------------------------------------------------------
+  // 場所（ADVの部屋の移動）
+  // -------------------------------------------------------------------
+  locations(): Location[] {
+    return this.sc.locations ?? [];
+  }
+
+  /** このフェーズで行ける場所（条件は見ない） */
+  allowedLocations(ph: Phase | undefined = this.phase()): Location[] {
+    const locs = this.locations();
+    const list = ph?.explore?.locations ?? [];
+    return list.length ? locs.filter((l) => list.includes(l.id)) : locs;
+  }
+
+  /** その人が移動メニューから行ける場所 */
+  movableLocations(m: Member): Location[] {
+    const all = this.allowedLocations();
+    if (m.role === 'gm') return all;
+    return all.filter((l) => !l.hidden && this.evalCond(l.showIf, { actorChar: m.charId, actorMember: m.id }));
+  }
+
+  /** その人が今いる場所（まだ決まっていなければフェーズの最初の場所） */
+  locationOf(m: Member | undefined): Location | undefined {
+    const locs = this.locations();
+    const cur = m?.location ? locs.find((l) => l.id === m.location) : undefined;
+    if (cur) return cur;
+    const ph = this.phase();
+    if (ph?.kind !== 'explore') return undefined;
+    return (ph.explore?.start && locs.find((l) => l.id === ph.explore!.start)) || this.allowedLocations(ph)[0];
+  }
+
+  /** その人が今見ている画面（探索フェーズなら今いる場所の画面）と、押した記録のキー */
+  screenFor(v: Viewer): { key: string; screen: Screen; location?: Location } | undefined {
+    const ph = this.phase();
+    if (!ph) return undefined;
+    if (ph.kind === 'explore') {
+      const loc = this.locationOf(this.member(v.memberId));
+      return loc ? { key: `loc:${loc.id}`, screen: loc.screen, location: loc } : undefined;
+    }
+    return ph.screen ? { key: ph.id, screen: ph.screen } : undefined;
+  }
+
+  moveMembers(targets: Member[], locId: string) {
+    const loc = this.locations().find((l) => l.id === locId);
+    if (!loc) return;
+    const moved: Member[] = [];
+    for (const m of targets) {
+      if (m.location === locId) continue;
+      m.location = locId;
+      moved.push(m);
+    }
+    if (!moved.length) return;
+    this.log(moved.length === 1 ? `${this.displayName(moved[0])}が「${loc.name}」へ移動しました` : `${moved.length}人が「${loc.name}」へ移動しました`);
+    this.hooks.discord(this, { type: 'moved', moves: moved.map((m) => ({ memberId: m.id, location: locId })) });
+    if (loc.onEnter?.length) {
+      for (const m of moved) {
+        this.runActions(loc.onEnter, { actorChar: m.charId, actorMember: m.id });
+        if (this.pendingJump) break;
+      }
+    }
+  }
+
+  private placeForExplore(ph: Phase) {
+    const allowed = this.allowedLocations(ph);
+    const start = ph.explore?.start ? this.locations().find((l) => l.id === ph.explore!.start) : undefined;
+    const first = start ?? allowed[0];
+    if (!first) return;
+    const targets = start ? this.d.members : this.d.members.filter((m) => !m.location || !allowed.some((l) => l.id === m.location));
+    this.moveMembers(targets, first.id);
+  }
+
+  /** プレイヤーが移動メニューから移動する */
+  move(m: Member, locId: string) {
+    const ph = this.phase();
+    if (!ph || ph.kind !== 'explore' || this.d.status !== 'playing') throw new GameError('今は移動できません');
+    if (!this.movableLocations(m).some((l) => l.id === locId)) throw new GameError('そこへは移動できません');
+    this.moveMembers([m], locId);
+    this.settle();
+  }
+
   elementVisible(el: ScreenElement, v: Viewer, strict = false): boolean {
     if (v.role === 'gm' && !strict) return true;
     if (el.visibleTo?.length) {
@@ -1029,8 +1142,8 @@ export class Room {
     }
     if (el.showIf && !this.evalCond(el.showIf, { actorChar: v.charId, actorMember: v.memberId })) return false;
     if (el.hideWhenDone) {
-      const ph = this.phase();
-      if (ph && this.elementState(ph, el, v).done) return false;
+      const s = this.screenFor(v);
+      if (s && this.elementState(s.key, el, v).done) return false;
     }
     return true;
   }
@@ -1050,11 +1163,12 @@ export class Room {
     const ph = this.phase();
     if (!ph || this.d.status !== 'playing') throw new GameError('今は解答できません');
     if (m.role === 'spectator') throw new GameError('観戦中は解答できません');
-    const el = ph.screen?.elements.find((e) => e.id === elementId && e.type === 'input');
-    if (!el) throw new GameError('解答欄が見つかりません');
     const viewer = this.viewerOf(m);
+    const sf = this.screenFor(viewer);
+    const el = sf?.screen.elements.find((e) => e.id === elementId && e.type === 'input');
+    if (!sf || !el) throw new GameError('解答欄が見つかりません');
     if (!this.elementVisible(el, viewer) || !this.elementEnabled(el, viewer)) throw new GameError('今は解答できません');
-    if (this.elementState(ph, el, viewer).done) throw new GameError('もう解かれています');
+    if (this.elementState(sf.key, el, viewer).done) throw new GameError('もう解かれています');
     const now = Date.now();
     const last = this.lastAnswerAt.get(m.id) ?? 0;
     if (now - last < 1500) throw new GameError('少し待ってから答えてください');
@@ -1065,13 +1179,13 @@ export class Room {
     const ctx: Ctx = { actorChar: m.charId, actorMember: m.id };
     const label = el.name || el.label || '謎';
     if (correct) {
-      (this.d.clicks[`${ph.id}:${el.id}`] ??= []).push(m.charId ?? m.id);
-      this.log(`⭕ ${this.displayName(m)}が「${label}」に正解しました`);
-      this.toast('all', `⭕ 正解！（${this.displayName(m)}）`, 'success');
+      (this.d.clicks[`${sf.key}:${el.id}`] ??= []).push(m.charId ?? m.id);
+      this.log(`正解：${this.displayName(m)}が「${label}」に正解しました`);
+      this.toast('all', `正解！（${this.displayName(m)}）`, 'success');
       this.runActions(el.onClick ?? [], ctx);
     } else {
-      this.log(`❌ ${this.displayName(m)}：「${String(text).trim().slice(0, 30)}」（${label}）`);
-      this.toast([m.id], '❌ ちがうようだ……', 'error');
+      this.log(`不正解：${this.displayName(m)}「${String(text).trim().slice(0, 30)}」（${label}）`);
+      this.toast([m.id], 'ちがうようだ……', 'error');
       this.runActions(el.onWrong ?? [], ctx);
     }
     this.settle();
@@ -1083,8 +1197,8 @@ export class Room {
     return !!st && st.holder == null && !st.public;
   }
 
-  elementState(ph: Phase, el: ScreenElement, v: Viewer): { done: boolean; reason?: string; remaining?: number } {
-    const clicks = this.d.clicks[`${ph.id}:${el.id}`] ?? [];
+  elementState(key: string, el: ScreenElement, v: Viewer): { done: boolean; reason?: string; remaining?: number } {
+    const clicks = this.d.clicks[`${key}:${el.id}`] ?? [];
     const who = v.charId ?? v.memberId;
     let remaining: number | undefined;
     if (el.gives?.length) {
@@ -1100,14 +1214,15 @@ export class Room {
     const ph = this.phase();
     if (!ph || this.d.status !== 'playing') throw new GameError('今は操作できません');
     if (m.role === 'spectator') throw new GameError('観戦中は操作できません');
-    const el = ph.screen?.elements.find((e) => e.id === elementId);
-    if (!el) throw new GameError('ボタンが見つかりません');
     const viewer = this.viewerOf(m);
+    const sf = this.screenFor(viewer);
+    const el = sf?.screen.elements.find((e) => e.id === elementId);
+    if (!sf || !el) throw new GameError('ボタンが見つかりません');
     if (el.type === 'input') throw new GameError('答えを入力してください');
     if (!this.isClickable(el)) throw new GameError('これは押せません');
     if (!this.elementVisible(el, viewer)) throw new GameError('このボタンは使えません');
     if (!this.elementEnabled(el, viewer)) throw new GameError('今はまだ使えません');
-    const st = this.elementState(ph, el, viewer);
+    const st = this.elementState(sf.key, el, viewer);
     if (st.done) throw new GameError(st.reason ?? 'もう調べられません');
     if (el.gives?.length && !m.charId) throw new GameError('キャラクターが決まっていないため調べられません');
     if (el.cost && el.cost.amount > 0) {
@@ -1117,13 +1232,13 @@ export class Room {
       if (!(cur >= el.cost.amount)) throw new GameError(`${v?.name ?? 'ポイント'}が足りません`);
       this.setVar(el.cost.var, cur - el.cost.amount, m.charId);
     }
-    (this.d.clicks[`${ph.id}:${el.id}`] ??= []).push(m.charId ?? m.id);
+    (this.d.clicks[`${sf.key}:${el.id}`] ??= []).push(m.charId ?? m.id);
     const ctx: Ctx = { actorChar: m.charId, actorMember: m.id };
     const label = el.label || el.name || 'ボタン';
     if (el.gives?.length) {
       const itemId = el.gives.find((id) => this.isItemFree(id));
       if (itemId) {
-        this.log(`🔍 ${this.displayName(m)}が「${label}」を調べました`);
+        this.log(`${this.displayName(m)}が「${label}」を調べました`);
         this.giveItem(itemId, 'actor', ctx);
       }
     }
@@ -1146,7 +1261,7 @@ export class Room {
     if (!target || to === 'public') {
       st.public = true;
       st.at = Date.now();
-      this.log(`📢「${it.name}」が全体に公開されました`);
+      this.log(`「${it.name}」が全体に公開されました`);
       this.hooks.fx(this, 'all', { kind: 'item', itemId, title: `「${it.name}」が公開されました` });
       this.hooks.discord(this, { type: 'reveal', itemId });
       return;
@@ -1156,7 +1271,7 @@ export class Room {
     st.shared = [];
     st.at = Date.now();
     const mem = this.memberOfChar(target);
-    this.log(`📄 ${this.charName(target)}に「${it.name}」が渡されました`, { to: mem ? [mem.id] : [], gmOnly: !mem });
+    this.log(`${this.charName(target)}に「${it.name}」が渡されました`, { to: mem ? [mem.id] : [], gmOnly: !mem });
     if (mem) this.hooks.fx(this, [mem.id], { kind: 'item', itemId, title: `「${it.name}」を入手しました` });
   }
 
@@ -1173,7 +1288,7 @@ export class Room {
     if (it.revealable === false) throw new GameError('これは公開できません');
     st.public = true;
     st.at = Date.now();
-    this.log(`📢 ${this.displayName(m)}が「${it.name}」を公開しました`);
+    this.log(`${this.displayName(m)}が「${it.name}」を公開しました`);
     this.hooks.fx(this, 'all', { kind: 'item', itemId, title: `${this.displayName(m)}が「${it.name}」を公開しました` });
     this.hooks.discord(this, { type: 'reveal', itemId });
     this.settle();
@@ -1187,7 +1302,7 @@ export class Room {
     st.holder = toChar;
     st.shared = [];
     const mem = this.memberOfChar(toChar);
-    this.log(`🤝 ${this.displayName(m)}が${ch.name}に情報・アイテムを1つ渡しました`);
+    this.log(`${this.displayName(m)}が${ch.name}に情報・アイテムを1つ渡しました`);
     if (mem) this.hooks.fx(this, [mem.id], { kind: 'item', itemId, title: `${this.displayName(m)}から「${it.name}」を受け取りました` });
     this.settle();
   }
@@ -1198,7 +1313,7 @@ export class Room {
     if (!valid.length) throw new GameError('見せる相手を選んでください');
     st.shared = [...new Set([...st.shared, ...valid])];
     const mems = valid.map((c) => this.memberOfChar(c)?.id).filter((x): x is string => !!x);
-    this.log(`👀 ${this.displayName(m)}が「${it.name}」を見せました（${valid.map((c) => this.charName(c)).join('、')}）`, {
+    this.log(`${this.displayName(m)}が「${it.name}」を見せました（${valid.map((c) => this.charName(c)).join('、')}）`, {
       to: [m.id, ...mems],
     });
     if (mems.length) this.hooks.fx(this, mems, { kind: 'item', itemId, title: `${this.displayName(m)}が「${it.name}」を見せてくれました` });
@@ -1217,11 +1332,11 @@ export class Room {
       st.holder = null;
       st.shared = [];
       st.public = false;
-      this.log(`↩ 「${it.name}」を回収しました`, { gmOnly: true });
+      this.log(`「${it.name}」を回収しました`, { gmOnly: true });
     } else if (op === 'reveal') this.giveItem(itemId, 'public', {});
     else {
       st.public = false;
-      this.log(`🙈 「${it.name}」を非公開に戻しました`, { gmOnly: true });
+      this.log(`「${it.name}」を非公開に戻しました`, { gmOnly: true });
     }
     this.settle();
   }
@@ -1279,7 +1394,7 @@ export class Room {
       case 'vote':
         return this.d.votes[c.phase]?.result === c.option;
       case 'clicked': {
-        const keys = Object.keys(this.d.clicks).filter((k) => k.split(':')[1] === c.element);
+        const keys = Object.keys(this.d.clicks).filter((k) => k.slice(k.lastIndexOf(':') + 1) === c.element);
         const all = keys.flatMap((k) => this.d.clicks[k]);
         if (!c.char || c.char === 'any') return all.length > 0;
         const target = c.char === 'actor' ? (ctx.actorChar ?? ctx.actorMember) : c.char;
@@ -1287,6 +1402,10 @@ export class Room {
       }
       case 'visited':
         return this.d.visited.includes(c.phase);
+      case 'at': {
+        const target = !c.char || c.char === 'actor' ? (this.member(ctx.actorMember) ?? this.memberOfChar(ctx.actorChar)) : this.memberOfChar(c.char);
+        return !!target && this.locationOf(target)?.id === c.location;
+      }
       case 'and':
         return c.conds.every((x) => this.evalCond(x, ctx));
       case 'or':
@@ -1375,6 +1494,17 @@ export class Room {
         else if (a.op === 'start' && a.seconds) this.d.timer = { running: true, endsAt: Date.now() + a.seconds * 1000, total: a.seconds * 1000 };
         else if (a.op === 'add' && a.seconds) this.addTime(a.seconds);
         return;
+      case 'move': {
+        const who = a.who ?? 'actor';
+        const targets =
+          who === 'all'
+            ? this.d.members
+            : who === 'actor'
+              ? [this.member(ctx.actorMember) ?? this.memberOfChar(ctx.actorChar)].filter((x): x is Member => !!x)
+              : [this.memberOfChar(who)].filter((x): x is Member => !!x);
+        this.moveMembers(targets, a.location);
+        return;
+      }
       case 'discord':
         if (a.voice && a.voice !== 'keep') this.hooks.discord(this, { type: 'voice', mode: a.voice });
         if (a.mute && a.mute !== 'keep') this.hooks.discord(this, { type: 'mute', on: a.mute === 'all' });
@@ -1432,9 +1562,9 @@ export class Room {
     const t = this.d.timer;
     if (!t.running || !t.endsAt || now < t.endsAt) return;
     this.d.timer = { running: false, remaining: 0, total: t.total };
-    this.log('⏰ 時間になりました');
-    this.system('⏰ 時間になりました');
-    this.toast('all', '⏰ 時間になりました');
+    this.log('時間になりました');
+    this.system('時間になりました');
+    this.toast('all', '時間になりました');
     this.hooks.discord(this, { type: 'timer' });
     const ph = this.phase();
     if (ph && this.d.status === 'playing' && this.effAdvance(ph) === 'timer') this.pendingJump = { next: true };
@@ -1454,7 +1584,7 @@ export class Room {
       ts: Date.now(),
       from: m.id,
       to: targets?.length ? targets : undefined,
-      text: dice ? `🎲 ${dice.expr} → [${dice.rolls.join(', ')}]${dice.mod ? (dice.mod > 0 ? ` +${dice.mod}` : ` ${dice.mod}`) : ''} = ${dice.total}` : body,
+      text: dice ? `ダイス ${dice.expr} → [${dice.rolls.join(', ')}]${dice.mod ? (dice.mod > 0 ? ` +${dice.mod}` : ` ${dice.mod}`) : ''} = ${dice.total}` : body,
       kind: dice ? 'dice' : 'chat',
     };
     this.d.chat.push(msg);
@@ -1470,7 +1600,7 @@ export class Room {
   gmRevealAll(by: Member, value: boolean) {
     if (!this.isGm(by) && !(by.host && this.d.status === 'ended')) throw new GameError('ゲーム終了後に進行役が操作できます');
     this.d.revealAll = !!value;
-    this.log(value ? '🔓 すべての情報を公開しました（感想戦）' : '🔒 情報の全公開をやめました');
+    this.log(value ? 'すべての情報を公開しました（感想戦）' : '情報の全公開をやめました');
     this.changed();
   }
 

@@ -1,7 +1,9 @@
 // 基本設定・キャラクター・情報アイテム・素材・変数
 import { useState } from 'react';
-import type { Character, Item, ItemKind, Variable } from '../../../shared/scenario';
-import { ITEM_KIND_LABEL, newId } from '../../../shared/scenario';
+import type { Character, Item, ItemKind, Location, Variable } from '../../../shared/scenario';
+import { createLocation, ITEM_KIND_LABEL, newId } from '../../../shared/scenario';
+import { ActionsEditor, ConditionEditor } from './ActionsEditor';
+import { ScreenEditor } from './ScreenEditor';
 import { api } from '../lib/api';
 import { copyText, cx } from '../lib/util';
 import { RichText } from '../ui/RichText';
@@ -41,7 +43,7 @@ export function MetaEditor() {
   const l = (fn: (d: typeof look) => void, key?: string) => ed.update((d) => fn(d.look), key ? { coalesce: `look.${key}` } : undefined);
   return (
     <div className="ed-page">
-      <div className="ed-h1">⚙ シナリオの設定</div>
+      <div className="ed-h1">シナリオの設定</div>
       <div className="ed-lead">シナリオの名前や人数、タイトル画面の見た目を決めます。</div>
       <div className="card mb">
         <div className="grid3">
@@ -132,7 +134,7 @@ export function CharactersEditor() {
   };
   return (
     <div className="ed-page">
-      <div className="ed-h1">🎭 キャラクター</div>
+      <div className="ed-h1">キャラクター</div>
       <div className="ed-lead">プレイヤーが演じるキャラ（PC）と、登場人物（NPC）。HOと目標は、そのキャラを担当する人だけが読めます。</div>
       <div className="ed-split">
         <div className="list-panel">
@@ -232,7 +234,7 @@ export function ItemsEditor() {
     ed.sc.phases.filter((p) => (p.screen?.elements ?? []).some((e) => e.gives?.includes(id) || e.item === id) || (p.body ?? '').includes(ed.sc.items.find((x) => x.id === id)?.name ?? '\u0000')).map((p) => p.name);
   return (
     <div className="ed-page">
-      <div className="ed-h1">📦 情報・アイテム</div>
+      <div className="ed-h1">情報・アイテム</div>
       <div className="ed-lead">調査で見つかる手がかり、アイテム、配る資料。画面のボタンや台本の @配布 で渡します。</div>
       <div className="ed-split">
         <div className="list-panel">
@@ -324,7 +326,7 @@ export function AssetsEditor() {
   };
   return (
     <div className="ed-page">
-      <div className="ed-h1">🖼 素材</div>
+      <div className="ed-h1">素材</div>
       <div className="ed-lead">背景・立ち絵・アイテム画像・BGM・効果音。名前は台本（@背景 名前）から呼び出すときに使います。</div>
       <label
         className={cx('dropzone', over && 'over')}
@@ -358,7 +360,7 @@ export function AssetsEditor() {
         <div className="asset-grid">
           {assets.map((a, i) => (
             <div key={a.id} className="asset-card">
-              <div className="asset-thumb">{a.kind === 'image' ? <img src={ed.assetUrl(a.id)} alt="" /> : <span style={{ fontSize: 32 }}>🎵</span>}</div>
+              <div className="asset-thumb">{a.kind === 'image' ? <img src={ed.assetUrl(a.id)} alt="" /> : <span className="muted small">音声</span>}</div>
               <div className="asset-body">
                 <input className="input input-sm" value={a.name} onChange={(e) => ed.update((d) => (d.assets[i].name = e.target.value), { coalesce: `asset.${a.id}` })} />
                 {a.kind === 'audio' && <audio src={ed.assetUrl(a.id)} controls style={{ width: '100%', height: 30 }} />}
@@ -380,7 +382,7 @@ export function AssetsEditor() {
                       }
                     }}
                   >
-                    🗑
+                    削除
                   </button>
                 </div>
               </div>
@@ -399,7 +401,7 @@ export function VariablesEditor() {
   const u = (i: number, fn: (v: Variable) => void, key?: string) => ed.update((d) => fn(d.variables[i]), key ? { coalesce: `var.${vars[i].id}.${key}` } : undefined);
   return (
     <div className="ed-page">
-      <div className="ed-h1">🔢 変数・フラグ</div>
+      <div className="ed-h1">変数・フラグ</div>
       <div className="ed-lead">
         ゲーム中に変わる値。フラグ（オン/オフ）、数（調査ポイントなど）、文字。「キャラごと」にすると一人ひとり別の値を持ちます。台本では <code>{'{変数名}'}</code> で値を表示、<code>@もし 変数名 &gt;= 2</code> で分岐できます。
       </div>
@@ -476,6 +478,103 @@ export function VariablesEditor() {
             ＋ 調査ポイント（キャラごと）
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- 場所
+export function LocationsEditor() {
+  const ed = useEd();
+  const locs = ed.sc.locations ?? [];
+  const [selId, setSelId] = useState<string | undefined>(locs[0]?.id);
+  const idx = locs.findIndex((l) => l.id === selId);
+  const loc = locs[idx];
+  const u = (fn: (l: Location) => void, key?: string) =>
+    ed.update(
+      (d) => {
+        d.locations ??= [];
+        fn(d.locations[idx]);
+      },
+      key ? { coalesce: `loc.${loc?.id}.${key}` } : undefined,
+    );
+  const add = () => {
+    const l = createLocation(`場所${locs.length + 1}`);
+    ed.update((d) => {
+      (d.locations ??= []).push(l);
+    });
+    setSelId(l.id);
+  };
+  return (
+    <div className="ed-page ed-page-wide">
+      <div className="ed-h1">場所</div>
+      <div className="ed-lead">
+        探索フェーズで行き来できる部屋です。場所ごとに背景とボタンを置けます。ボタンや透明パネルに「場所へ移動」を付けると、押した人の画面が切り替わり、Discordのボイスチャンネルも自動で移動します。
+      </div>
+      <div className="ed-split">
+        <div className="list-panel">
+          {locs.map((l) => (
+            <button key={l.id} className={cx('list-item', l.id === selId && 'active')} onClick={() => setSelId(l.id)}>
+              <span className="grow ellipsis">{l.name}</span>
+              {l.hidden && <span className="badge">隠し</span>}
+            </button>
+          ))}
+          <button className="btn btn-sm btn-block mt" onClick={add}>
+            ＋ 場所を追加
+          </button>
+        </div>
+        {!loc ? (
+          <div className="empty">左の「＋ 場所を追加」から作ってください。探索フェーズで使えるようになります。</div>
+        ) : (
+          <div>
+            <div className="card mb">
+              <div className="grid3">
+                <Field label="名前">
+                  <TextInput value={loc.name} onChange={(v) => u((l) => (l.name = v), 'name')} />
+                </Field>
+                <Field label="Discord">
+                  <Toggle checked={loc.voice !== false} onChange={(v) => u((l) => (l.voice = v ? undefined : false))} label="この場所のボイスチャンネルを作る" />
+                </Field>
+                <Field label="移動メニュー">
+                  <Toggle checked={loc.hidden} onChange={(v) => u((l) => (l.hidden = v || undefined))} label="メニューに出さない（ボタンでだけ行ける）" />
+                </Field>
+              </div>
+              <DocArea label="入った時に出す説明（任意）" rows={2} value={loc.description} onChange={(v) => u((l) => (l.description = v || undefined), 'desc')} />
+              <div className="grid2">
+                <div>
+                  <div className="mini-label mb">移動できる条件</div>
+                  <ConditionEditor allowNone value={loc.showIf} onChange={(c) => u((l) => (l.showIf = c))} />
+                </div>
+                <div>
+                  <div className="mini-label mb">入った時の処理（入った人ごと）</div>
+                  <ActionsEditor value={loc.onEnter} onChange={(v) => u((l) => (l.onEnter = v))} emptyText="例：初めて入った時にポップアップを出す" />
+                </div>
+              </div>
+              <div className="row mt">
+                <button
+                  className="btn btn-sm btn-danger"
+                  onClick={() => {
+                    if (!confirm(`場所「${loc.name}」を削除しますか？`)) return;
+                    ed.update((d) => d.locations?.splice(idx, 1));
+                    setSelId(locs[idx === 0 ? 1 : idx - 1]?.id);
+                  }}
+                >
+                  この場所を削除
+                </button>
+              </div>
+            </div>
+            <div className="side-h">この場所の画面（背景とボタンの配置）</div>
+            <ScreenEditor
+              key={loc.id}
+              screen={loc.screen}
+              mutate={(d) => {
+                d.locations ??= [];
+                return (d.locations[idx].screen ??= { elements: [] });
+              }}
+              note="ほかの場所へ行くボタンは、上の「＋ 場所へ移動するボタン」で置けます。"
+            />
+          </div>
+        )}
       </div>
     </div>
   );

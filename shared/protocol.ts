@@ -177,6 +177,22 @@ export interface DiscordV {
   guildName?: string;
   channels: boolean;
   botReady: boolean;
+  mainVoiceUrl?: string; // Discordの全体ボイスチャンネルを開くリンク
+  locVoice?: boolean; // 場所ごとのボイスがある
+}
+
+export interface LocationV {
+  id: string;
+  name: string;
+  description?: string;
+}
+
+export interface LocationEntryV {
+  id: string;
+  name: string;
+  here: boolean;
+  voice: boolean;
+  occupants?: { memberId: string; name: string; charId?: string; avatar?: string }[];
 }
 
 export interface PlayView {
@@ -225,6 +241,9 @@ export interface PlayView {
   phases?: { id: string; name: string; kind: PhaseKind; index: number }[];
   script?: ScriptV;
   screen?: ScreenV;
+  location?: LocationV;
+  locations?: LocationEntryV[];
+  moveMenu?: boolean;
   vote?: VoteV;
   timer: TimerV;
   ready: { enabled: boolean; mine: boolean; count: number; total: number };
@@ -237,7 +256,6 @@ export interface PlayView {
     guide?: string;
     vars: VarV[];
     items: ItemV[];
-    links?: Record<string, string>;
   };
 }
 
@@ -259,6 +277,7 @@ export type ClientAction =
   | { t: 'notes'; text: string }
   | { t: 'rename'; name: string }
   | { t: 'voice'; target: 'main' | 'private' }
+  | { t: 'move'; location: string }
   | { t: 'test.viewAs'; memberId: string }
   // GM・進行役
   | { t: 'gm.start' }
@@ -278,7 +297,7 @@ export type ClientAction =
   | { t: 'gm.restart' }
   | { t: 'gm.discord'; op: 'voice-main' | 'voice-private' | 'mute' | 'unmute' | 'setup' | 'cleanup' }
   | { t: 'gm.settings'; allowGuests?: boolean }
-  | { t: 'gm.link'; member: string };
+  | { t: 'gm.discordLink'; guildId: string; channelId: string; channels: boolean };
 
 export type Ack<T = unknown> = { ok: true; data?: T } | { ok: false; error: string };
 

@@ -1,6 +1,6 @@
 // 画面エディター：ボタン・画像・テキスト・透明パネルなどを好きな位置に置く
-import { type KeyboardEvent as RKeyboardEvent, type PointerEvent as RPointerEvent, useRef, useState } from 'react';
-import type { ElementType, Phase, ScreenElement } from '../../../shared/scenario';
+import { type KeyboardEvent as RKeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode, useRef, useState } from 'react';
+import type { ElementType, Scenario, Screen, ScreenElement } from '../../../shared/scenario';
 import { createElement, ELEMENT_LABEL, newId } from '../../../shared/scenario';
 import { clamp, cx } from '../lib/util';
 import { ElementVisual } from '../play/Elements';
@@ -8,17 +8,17 @@ import { ActionsEditor, ConditionEditor } from './ActionsEditor';
 import { useEd } from './context';
 import { AssetSelect, CharSelect, ColorInput, Field, ItemSelect, NumInput, Select, TextArea, TextInput, Toggle, VarSelect } from './fields';
 
-const ICON: Record<ElementType, string> = { button: '🔘', image: '🖼', text: '🔤', item: '📄', panel: '⬚', character: '🧍', input: '⌨' };
 const ADD_ORDER: ElementType[] = ['button', 'panel', 'text', 'image', 'item', 'character', 'input'];
 
 function round(n: number, snap: boolean) {
   return snap ? Math.round(n * 2) / 2 : Math.round(n * 10) / 10;
 }
 
-export function ScreenEditor({ phase, phaseIndex }: { phase: Phase; phaseIndex: number }) {
+/** 画面の編集。mutate は下書きの中の Screen を返す（無ければ作る） */
+export function ScreenEditor({ screen: screenProp, mutate, note }: { screen?: Screen; mutate: (d: Scenario) => Screen; note?: ReactNode }) {
   const ed = useEd();
   const { sc } = ed;
-  const screen = phase.screen ?? { elements: [] };
+  const screen = screenProp ?? { elements: [] };
   const [selected, setSelected] = useState<string | null>(null);
   const [previewAs, setPreviewAs] = useState('edit');
   const [showHidden, setShowHidden] = useState(true);
@@ -27,11 +27,10 @@ export function ScreenEditor({ phase, phaseIndex }: { phase: Phase; phaseIndex: 
   const canvasRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: string; mode: 'move' | 'resize'; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; w: number; h: number } | null>(null);
 
-  const updScreen = (fn: (els: ScreenElement[], d: Phase) => void, opts?: { history?: boolean; coalesce?: string }) =>
+  const updScreen = (fn: (els: ScreenElement[], scr: Screen) => void, opts?: { history?: boolean; coalesce?: string }) =>
     ed.update((d) => {
-      const p = d.phases[phaseIndex];
-      p.screen ??= { elements: [] };
-      fn(p.screen.elements, p);
+      const scr = mutate(d);
+      fn(scr.elements, scr);
     }, opts);
   const updEl = (id: string, fn: (el: ScreenElement) => void, key?: string) =>
     updScreen(
@@ -53,6 +52,21 @@ export function ScreenEditor({ phase, phaseIndex }: { phase: Phase; phaseIndex: 
   const add = (type: ElementType) => {
     const el = createElement(type, 40, 40);
     if (type === 'button') el.label = `ボタン${screen.elements.filter((e) => e.type === 'button').length + 1}`;
+    updScreen((els) => els.push(el));
+    setSelected(el.id);
+  };
+
+  const addMoveButton = () => {
+    const locs = sc.locations ?? [];
+    const target = locs[0];
+    if (!target) return;
+    const el = createElement('button', 40, 80);
+    el.label = `${target.name}へ`;
+    el.sub = '移動する';
+    el.w = 22;
+    el.h = 12;
+    el.style = { bg: '#0b7285', fg: '#ffffff', size: 3.4, radius: 12, shadow: true };
+    el.onClick = [{ do: 'move', location: target.id, who: 'actor' }];
     updScreen((els) => els.push(el));
     setSelected(el.id);
   };
@@ -160,13 +174,18 @@ export function ScreenEditor({ phase, phaseIndex }: { phase: Phase; phaseIndex: 
           <span className="small muted">追加：</span>
           {ADD_ORDER.map((t) => (
             <button key={t} className="btn btn-sm" onClick={() => add(t)} title={`${ELEMENT_LABEL[t]}を追加`}>
-              ＋{ICON[t]} {ELEMENT_LABEL[t]}
+              ＋ {ELEMENT_LABEL[t]}
             </button>
           ))}
+          {(sc.locations ?? []).length > 0 && (
+            <button className="btn btn-sm btn-primary" onClick={addMoveButton} title="押すと画面が別の場所に変わり、Discordのボイスも自動で移動するボタン">
+              ＋ 場所へ移動するボタン
+            </button>
+          )}
         </div>
         <div className="screen-toolbar">
           <span className="small muted">背景：</span>
-          <AssetSelect kind="image" value={screen.background} onChange={(v) => updScreen((_, p) => (p.screen!.background = v))} noneLabel="（背景なし）" />
+          <AssetSelect kind="image" value={screen.background} onChange={(v) => updScreen((_, scr) => (scr.background = v))} noneLabel="（背景なし）" />
           <span className="spacer" />
           <span className="small muted">表示：</span>
           <select className="select select-sm" style={{ width: 'auto' }} value={previewAs} onChange={(e) => setPreviewAs(e.target.value)}>
@@ -207,7 +226,7 @@ export function ScreenEditor({ phase, phaseIndex }: { phase: Phase; phaseIndex: 
                 >
                   <span className="ed-el-num">
                     {i + 1}
-                    {el.showIf ? ' ⚑' : ''}
+                    {el.showIf ? '（条件）' : ''}
                   </span>
                   <ElementVisual
                     editor
@@ -227,7 +246,7 @@ export function ScreenEditor({ phase, phaseIndex }: { phase: Phase; phaseIndex: 
           </div>
         </div>
         <div className="small faint mt">
-          ドラッグで移動・右下の■で大きさ・矢印キーで少しずつ（Shiftで大きく）・<kbd>Delete</kbd>で削除・<kbd>Ctrl</kbd>+<kbd>D</kbd>で複製。⚑は表示条件つき。
+          ドラッグで移動・右下の■で大きさ・矢印キーで少しずつ（Shiftで大きく）・<kbd>Delete</kbd>で削除・<kbd>Ctrl</kbd>+<kbd>D</kbd>で複製。（条件）は表示条件つき。
         </div>
       </div>
 
@@ -239,15 +258,11 @@ export function ScreenEditor({ phase, phaseIndex }: { phase: Phase; phaseIndex: 
             <div className="el-list">
               {screen.elements.map((el, i) => (
                 <button key={el.id} className="el-list-item" onClick={() => setSelected(el.id)}>
-                  <span className="faint">{i + 1}</span> {ICON[el.type]} <span className="ellipsis">{el.name || el.label || ELEMENT_LABEL[el.type]}</span>
+                  <span className="faint">{i + 1}</span> <span className="ellipsis grow">{el.name || el.label || ELEMENT_LABEL[el.type]}</span> <span className="faint small">{ELEMENT_LABEL[el.type]}</span>
                 </button>
               ))}
             </div>
-            {phase.kind !== 'board' && (
-              <div className="notice small mt">
-                このフェーズは「{phase.kind === 'script' ? '読み合わせ' : 'その他'}」です。ここに置いた要素は、テキストウィンドウや窓の後ろ（背景の上）に表示されます。
-              </div>
-            )}
+            {note && <div className="notice small mt">{note}</div>}
           </>
         ) : (
           <ElementProps
@@ -294,7 +309,7 @@ function ElementProps(p: {
     <>
       <div className="row mb">
         <b>
-          {p.index + 1}. {ICON[el.type]} {ELEMENT_LABEL[el.type]}
+          {p.index + 1}. {ELEMENT_LABEL[el.type]}
         </b>
         <span className="spacer" />
         <button className="icon-btn" title="一覧に戻る" onClick={p.onClose}>

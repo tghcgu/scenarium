@@ -13,6 +13,7 @@ export const ConditionZ: z.ZodType<Condition> = z.lazy(() =>
     z.object({ op: z.literal('vote'), phase: z.string(), option: z.string() }),
     z.object({ op: z.literal('clicked'), element: z.string(), char: z.string().optional() }),
     z.object({ op: z.literal('visited'), phase: z.string() }),
+    z.object({ op: z.literal('at'), location: z.string(), char: z.string().optional() }),
     z.object({ op: z.literal('and'), conds: z.array(ConditionZ) }),
     z.object({ op: z.literal('or'), conds: z.array(ConditionZ) }),
     z.object({ op: z.literal('not'), cond: ConditionZ }),
@@ -42,6 +43,7 @@ export const ActionZ: z.ZodType<Action> = z.lazy(() =>
     z.object({ do: z.literal('log'), text: z.string() }),
     z.object({ do: z.literal('if'), cond: ConditionZ, then: z.array(ActionZ), else: z.array(ActionZ).optional() }),
     z.object({ do: z.literal('timer'), op: z.enum(['start', 'stop', 'add']), seconds: z.number().optional() }),
+    z.object({ do: z.literal('move'), location: z.string(), who: z.string().optional() }),
     z.object({
       do: z.literal('discord'),
       voice: z.enum(['keep', 'main', 'private']).optional(),
@@ -101,7 +103,7 @@ const NextZ = z.union([
 const PhaseZ = z.looseObject({
   id: Id,
   name: z.string(),
-  kind: z.enum(['script', 'charSelect', 'handout', 'board', 'vote', 'free']),
+  kind: z.enum(['script', 'charSelect', 'handout', 'board', 'explore', 'vote', 'free']),
   body: z.string().optional(),
   guide: z.string().optional(),
   timer: z.number().min(0).max(86400).optional(),
@@ -111,6 +113,9 @@ const PhaseZ = z.looseObject({
   isEnding: z.boolean().optional(),
   endingName: z.string().optional(),
   screen: z.looseObject({ background: z.string().optional(), elements: z.array(ElementZ) }).optional(),
+  explore: z
+    .looseObject({ locations: z.array(z.string()), start: z.string().optional(), menu: z.boolean(), showOthers: z.boolean() })
+    .optional(),
   vote: z
     .looseObject({
       question: z.string(),
@@ -189,6 +194,20 @@ export const ScenarioZ = z.looseObject({
     }),
   ),
   phases: z.array(PhaseZ),
+  locations: z
+    .array(
+      z.looseObject({
+        id: Id,
+        name: z.string(),
+        description: z.string().optional(),
+        screen: z.looseObject({ background: z.string().optional(), elements: z.array(ElementZ) }),
+        voice: z.boolean().optional(),
+        hidden: z.boolean().optional(),
+        showIf: ConditionZ.nullable().optional(),
+        onEnter: z.array(ActionZ).optional(),
+      }),
+    )
+    .optional(),
 });
 
 export function validateScenario(input: unknown): { ok: true; scenario: Scenario } | { ok: false; errors: string[] } {
@@ -215,6 +234,8 @@ export function validateScenario(input: unknown): { ok: true; scenario: Scenario
   dup('情報・アイテム', sc.items.map((i) => i.id));
   dup('変数', sc.variables.map((v) => v.id));
   dup('素材', sc.assets.map((a) => a.id));
+  dup('場所', (sc.locations ?? []).map((l) => l.id));
+  sc.locations ??= [];
   if (errors.length) return { ok: false, errors };
   return { ok: true, scenario: sc };
 }

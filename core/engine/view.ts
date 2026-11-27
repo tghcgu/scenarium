@@ -7,6 +7,8 @@ import type {
   ElementV,
   HandoutV,
   ItemV,
+  LocationEntryV,
+  LocationV,
   LogV,
   PlayView,
   ScreenV,
@@ -19,7 +21,6 @@ import type { Member, Room } from './room';
 
 export interface ViewOptions {
   tester?: Member;
-  publicUrl: string;
   botReady: boolean;
 }
 
@@ -149,15 +150,16 @@ export function buildView(room: Room, me: Member, opts: ViewOptions): PlayView {
     };
   }
 
-  // 画面（ボタンなど）
+  // 画面（ボタンなど）。探索フェーズなら今いる場所の画面
   let screen: ScreenV | undefined;
-  if (ph?.screen && (ph.screen.elements.length || ph.screen.background)) {
+  const sf = room.screenFor(viewer);
+  if (sf && (sf.screen.elements.length || sf.screen.background || sf.location)) {
     const elements: ElementV[] = [];
-    for (const el of ph.screen.elements) {
+    for (const el of sf.screen.elements) {
       const visible = gmView || room.elementVisible(el, viewer);
       if (!visible) continue;
       const strict = room.elementVisible(el, viewer, true);
-      const st = room.elementState(ph, el, viewer);
+      const st = room.elementState(sf.key, el, viewer);
       const enabled = room.elementEnabled(el, viewer);
       let item: ElementV['item'];
       if (el.item) {
@@ -189,9 +191,30 @@ export function buildView(room: Room, me: Member, opts: ViewOptions): PlayView {
         remaining: st.remaining,
       });
     }
-    screen = { bg: url(d.screenBg ?? ph.screen.background), elements };
+    screen = { bg: url(sf.location ? sf.screen.background : (d.screenBg ?? sf.screen.background)), elements };
   } else if (ph && d.screenBg) {
     screen = { bg: url(d.screenBg), elements: [] };
+  }
+
+  // 場所（探索フェーズ）
+  let location: LocationV | undefined;
+  let locations: LocationEntryV[] | undefined;
+  if (ph?.kind === 'explore') {
+    const cur = sf?.location;
+    if (cur) location = { id: cur.id, name: cur.name, description: txt(cur.description) };
+    const showOthers = gmView || ph.explore?.showOthers !== false;
+    const list = gmView ? room.allowedLocations(ph) : room.movableLocations(me);
+    locations = list.map((l) => ({
+      id: l.id,
+      name: l.name,
+      here: cur?.id === l.id,
+      voice: !!d.discord?.locVoice?.[l.id],
+      occupants: showOthers
+        ? d.members
+            .filter((m) => m.role !== 'spectator' && room.locationOf(m)?.id === l.id)
+            .map((m) => ({ memberId: m.id, name: room.displayName(m), charId: m.charId, avatar: m.avatar }))
+        : undefined,
+    }));
   }
 
   // 投票
@@ -270,9 +293,6 @@ export function buildView(room: Room, me: Member, opts: ViewOptions): PlayView {
       guide: txt(ph?.guide),
       vars,
       items: sc.items.map((it) => itemView(room, it.id, me)).filter((x): x is ItemV => !!x),
-      links: tester
-        ? undefined
-        : Object.fromEntries(d.members.filter((m) => !m.virtual).map((m) => [m.id, `${opts.publicUrl}/r/${d.code}#t=${m.token}`])),
     };
   }
 
@@ -303,7 +323,14 @@ export function buildView(room: Room, me: Member, opts: ViewOptions): PlayView {
       startedAt: d.startedAt,
       endedAt: d.endedAt,
       discord: d.discord
-        ? { linked: true, guildName: d.discord.guildName, channels: !!d.discord.categoryId, botReady: opts.botReady }
+        ? {
+            linked: true,
+            guildName: d.discord.guildName,
+            channels: !!d.discord.categoryId,
+            botReady: opts.botReady,
+            mainVoiceUrl: d.discord.mainVoiceId ? `https://discord.com/channels/${d.discord.guildId}/${d.discord.mainVoiceId}` : undefined,
+            locVoice: !!Object.keys(d.discord.locVoice ?? {}).length,
+          }
         : opts.botReady
           ? { linked: false, channels: false, botReady: true }
           : undefined,
@@ -371,6 +398,9 @@ export function buildView(room: Room, me: Member, opts: ViewOptions): PlayView {
     phases: gmView || tester ? sc.phases.map((p, index) => ({ id: p.id, name: p.name, kind: p.kind, index })) : undefined,
     script,
     screen,
+    location,
+    locations,
+    moveMenu: ph?.kind === 'explore' ? ph.explore?.menu === true : undefined,
     vote,
     timer: { ...d.timer },
     ready: { enabled: readyEnabled, mine: me.ready, count: active.filter((p) => p.ready).length, total: active.length },

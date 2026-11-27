@@ -41,7 +41,7 @@ export interface ScriptProgram {
   errors: ScriptError[];
 }
 
-export type ScriptContext = Pick<Scenario, 'characters' | 'items' | 'variables' | 'assets' | 'phases'>;
+export type ScriptContext = Pick<Scenario, 'characters' | 'items' | 'variables' | 'assets' | 'phases' | 'locations'>;
 
 export function isDisplayOp(op: ScriptOp): op is Extract<ScriptOp, { k: 'say' | 'narr' | 'heading' }> {
   return op.k === 'say' || op.k === 'narr' || op.k === 'heading';
@@ -77,6 +77,7 @@ const CMD_ALIASES: Record<string, string> = {
   voice: 'voice', ボイス: 'voice',
   mute: 'mute', ミュート: 'mute',
   discord: 'discordmsg', discord通知: 'discordmsg', 通知: 'discordmsg',
+  move: 'move', 移動: 'move', 場所移動: 'move',
 };
 
 const POS_WORDS: Record<string, SpritePos> = {
@@ -135,6 +136,15 @@ function resolvePhase(c: Compiler, ref: string): string {
     return ref.trim();
   }
   return ph.id;
+}
+
+function resolveLocation(c: Compiler, ref: string): string {
+  const l = findRef(c.ctx.locations ?? [], ref.trim());
+  if (!l) {
+    err(c, `場所「${ref.trim()}」が見つかりません（場所タブで作成してください）`);
+    return ref.trim();
+  }
+  return l.id;
 }
 
 function resolveAsset(c: Compiler, ref: string, kind: 'image' | 'audio'): string {
@@ -216,6 +226,18 @@ function parseAtom(c: Compiler, raw: string): Condition {
       err(c, `フェーズ「${phase.name}」は投票フェーズではありません`);
     }
     return { op: 'vote', phase: phaseId, option };
+  }
+
+  m = /^(?:at|場所|居場所)\s*[:：]\s*(.+)$/i.exec(s);
+  if (m) {
+    const [locRef, charRef] = m[1].split(/\s*[@＠]\s*/);
+    const cond: Condition = { op: 'at', location: resolveLocation(c, locRef), char: 'actor' };
+    if (charRef) {
+      const ch = findCharacter(c.ctx.characters, charRef);
+      if (ch) cond.char = ch.id;
+      else err(c, `キャラクター「${charRef}」が見つかりません`);
+    }
+    return cond;
   }
 
   m = /^(?:visited|通過|訪問済み)\s*[:：]\s*(.+)$/i.exec(s);
@@ -327,6 +349,20 @@ function parseActionCommand(c: Compiler, cmd: string, rest: string): Action | nu
     }
     case 'discordmsg':
       return { do: 'discord', message: rest.trim() };
+    case 'move': {
+      const [locRef, whoRef] = rest.split(/\s*(?:→|->|=>)\s*/);
+      if (!locRef?.trim()) {
+        err(c, '@移動 には場所の名前が必要です');
+        return null;
+      }
+      const a: Action = { do: 'move', location: resolveLocation(c, locRef), who: 'all' };
+      if (whoRef?.trim() && !ALL_WORDS.includes(normalizeName(whoRef))) {
+        const ch = findCharacter(c.ctx.characters, whoRef.trim());
+        if (ch) a.who = ch.id;
+        else err(c, `キャラクター「${whoRef.trim()}」が見つかりません`);
+      }
+      return a;
+    }
   }
   return null;
 }
@@ -668,6 +704,7 @@ export const NOTATION: NotationEntry[] = [
   { group: '配る・進める', label: 'ポップアップ', snippet: '@ポップアップ 表示する文', help: '全員の画面に表示します' },
   { group: '配る・進める', label: '別のフェーズへ', snippet: '@フェーズ移動 フェーズ名', help: '' },
   { group: '配る・進める', label: 'タイマー開始', snippet: '@タイマー 5分', help: '「@タイマー +60」で延長、「@タイマー 停止」' },
+  { group: '配る・進める', label: '場所へ移動', snippet: '@移動 場所名', help: '全員をその場所へ（Discordのボイスも自動で移動）。「→ キャラ名」でその人だけ' },
   { group: '変数・分岐', label: '変数を変える', snippet: '@変数 変数名 = 1', help: '名前だけ書くとオン（true）' },
   { group: '変数・分岐', label: '数を足す', snippet: '@加算 変数名 1', help: 'キャラごとの変数は「@加算 調査ポイント 1 全員」' },
   { group: '変数・分岐', label: '条件で出し分け', snippet: '@もし 変数名 >= 1\n条件に合う時の文\n@それ以外\n合わない時の文\n@ここまで', help: '条件: 変数名 / !変数名 / 所持:アイテム名 / 投票:フェーズ名=選択肢 / A && B / A || B' },

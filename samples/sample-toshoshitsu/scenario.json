@@ -1,7 +1,7 @@
 {
   "format": "nazotaku/1",
   "id": "sample-toshoshitsu",
-  "updatedAt": 1795694122445,
+  "updatedAt": 1795756672597,
   "meta": {
     "title": "放課後の図書室からの脱出",
     "shortTitle": "図書室脱出",
@@ -237,10 +237,10 @@
             ],
             "once": "global",
             "style": {
-              "bg": "#111827",
+              "bg": "#1c1c1e",
               "fg": "#ffffff",
               "size": 3.2,
-              "radius": 10
+              "radius": 2
             },
             "onClick": [
               {
@@ -265,12 +265,12 @@
             "y": 79,
             "w": 16,
             "h": 9,
-            "label": "💡 ヒント",
+            "label": "ヒント",
             "style": {
-              "bg": "#374151",
+              "bg": "#3a3a3e",
               "fg": "#ffffff",
               "size": 3,
-              "radius": 999
+              "radius": 2
             },
             "once": "none",
             "onClick": [

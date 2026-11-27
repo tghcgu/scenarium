@@ -111,11 +111,11 @@ function TextWindow({ view, act, line }: { view: PlayView; act: Act; line: Scrip
         </div>
         <div className="textwin-foot">
           {s.myTurn ? (
-            <span className="turn-badge">🎤 あなたの番です（声に出して読んだら「次へ」）</span>
+            <span className="turn-badge">あなたの番です（声に出して読んだら「次へ」）</span>
           ) : reader?.kind === 'char' && readerMember ? (
-            <span className="reader-note">🎤 {readerMember}さん（{reader.name}）が読んでいます</span>
+            <span className="reader-note">{readerMember}さん（{reader.name}）が読んでいます</span>
           ) : reader?.kind === 'narrator' && !s.canAdvance ? (
-            <span className="reader-note">🎤 {view.room.mode === 'gm' ? 'GMが読んでいます' : '進行役が読んでいます'}</span>
+            <span className="reader-note">{view.room.mode === 'gm' ? 'GMが読んでいます' : '進行役が読んでいます'}</span>
           ) : null}
           <span className="spacer" />
           {s.canAdvance && tw.done && <span className="textwin-next">▼</span>}
@@ -205,7 +205,7 @@ function Lobby({ view, act, inviteUrl }: { view: PlayView; act: Act; inviteUrl: 
           )}
           <div className="row" style={{ justifyContent: 'center' }}>
             <button className="btn" onClick={async () => (await copyText(inviteUrl)) && toast('招待URLをコピーしました。Discordに貼りましょう', 'success')}>
-              🔗 招待URLをコピー
+              招待URLをコピー
             </button>
             <button className="btn btn-primary" onClick={() => void act({ t: 'gm.start' })}>
               ▶ ゲームを始める
@@ -227,7 +227,7 @@ function CharSelectWindow({ view, act }: { view: PlayView; act: Act }) {
   return (
     <div className="stage-window stage-window-wide">
       <div className="sw-head">
-        <div className="sw-title">🎭 キャラクター選択</div>
+        <div className="sw-title">キャラクター選択</div>
         <span className="small">
           {chosen}/{players.length}人が選択済み
         </span>
@@ -285,7 +285,7 @@ function HandoutWindow({ view }: { view: PlayView }) {
   return (
     <div className="stage-window">
       <div className="sw-head">
-        <div className="sw-title">📜 {view.phase?.name}</div>
+        <div className="sw-title">{view.phase?.name}</div>
         {list.length > 1 && (
           <div className="ho-tabs">
             {list.map((h) => (
@@ -329,7 +329,7 @@ function VoteWindow({ view, act }: { view: PlayView; act: Act }) {
   return (
     <div className="stage-window">
       <div className="sw-head">
-        <div className="sw-title">🗳️ {v.question}</div>
+        <div className="sw-title">{v.question}</div>
         <span className="small">{v.closed ? '締め切り' : `投票済み ${v.voted.length}/${v.voterCount}人`}</span>
       </div>
       <div className="sw-body">
@@ -397,13 +397,65 @@ function FreeWindow({ view, now }: { view: PlayView; now: () => number }) {
   return (
     <div className="stage-window">
       <div className="sw-head">
-        <div className="sw-title">💬 {view.phase?.name}</div>
+        <div className="sw-title">{view.phase?.name}</div>
         {(t.running || t.remaining) && <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 900, fontSize: '4cqh' }}>{fmtTime(left)}</span>}
       </div>
       <div className="sw-body">
         <RichText text={view.phase?.body || '自由に話し合ってください。'} />
       </div>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------- 探索（場所の移動）
+function ExploreHud({ view, act }: { view: PlayView; act: Act }) {
+  const loc = view.location;
+  const list = view.locations ?? [];
+  const here = list.find((l) => l.here);
+  const [descHidden, setDescHidden] = useState<string | null>(null);
+  useEffect(() => {
+    if (!loc?.description) return;
+    const id = loc.id;
+    const t = setTimeout(() => setDescHidden(id), 8000);
+    return () => clearTimeout(t);
+  }, [loc?.id, loc?.description]);
+  return (
+    <>
+      {loc && (
+        <div className="loc-label">
+          {loc.name}
+          {here?.voice && (
+            <span className="loc-voice" title="Discordでは、この場所のボイスチャンネルに自動で移動します">
+              VC
+            </span>
+          )}
+        </div>
+      )}
+      {here?.occupants && here.occupants.length > 0 && (
+        <div className="loc-occupants" title="ここにいる人">
+          {here.occupants.map((o) => (
+            <span key={o.memberId} className="loc-occ" title={o.name}>
+              {o.avatar ? <img src={o.avatar} alt="" /> : o.name.slice(0, 1)}
+            </span>
+          ))}
+        </div>
+      )}
+      {loc?.description && descHidden !== loc.id && (
+        <div className="stage-caption" onClick={() => setDescHidden(loc.id)} title="クリックで隠す">
+          <RichText inline text={loc.description} />
+        </div>
+      )}
+      {view.moveMenu && list.length > 0 && (
+        <div className="move-menu">
+          {list.map((l) => (
+            <button key={l.id} className={cx('move-btn', l.here && 'here')} disabled={l.here} onClick={() => void act({ t: 'move', location: l.id })}>
+              {l.name}
+              {l.occupants?.length ? <span className="move-count">{l.occupants.length}</span> : null}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -431,7 +483,7 @@ export function Stage({
   }, [r.status]);
   // 盤面の説明は10秒で自動的に隠す（クリックでもすぐ隠せる）
   useEffect(() => {
-    if (ph?.kind !== 'board' || !ph.body) return;
+    if ((ph?.kind !== 'board' && ph?.kind !== 'explore') || !ph.body) return;
     const id = ph.id;
     const t = setTimeout(() => setCaptionHidden(id), 10000);
     return () => clearTimeout(t);
@@ -481,7 +533,8 @@ export function Stage({
           {ph?.kind === 'handout' && <HandoutWindow view={view} />}
           {ph?.kind === 'vote' && view.vote && <VoteWindow view={view} act={act} />}
           {ph?.kind === 'free' && <FreeWindow view={view} now={now} />}
-          {ph?.kind === 'board' && ph.body && captionHidden !== ph.id && (
+          {ph?.kind === 'explore' && <ExploreHud view={view} act={act} />}
+          {(ph?.kind === 'board' || (ph?.kind === 'explore' && !view.location?.description)) && ph.body && captionHidden !== ph.id && (
             <div className="stage-caption" onClick={() => setCaptionHidden(ph.id)} title="クリックで隠す">
               <RichText inline text={ph.body} />
             </div>
@@ -502,7 +555,7 @@ export function Stage({
       )}
       {r.status === 'ended' && endHidden && (
         <button className="btn btn-sm" style={{ position: 'absolute', right: 10, top: 10, zIndex: 9 }} onClick={() => setEndHidden(false)}>
-          🏁 エンドカード
+          エンドカード
         </button>
       )}
     </div>

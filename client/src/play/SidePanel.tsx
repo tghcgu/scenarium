@@ -8,7 +8,7 @@ import { Modal } from '../ui/Modal';
 import { RichText } from '../ui/RichText';
 import { charOf, memberName } from './Stage';
 
-const KIND_ICON = { info: '🔍', item: '🗝️', material: '📄' } as const;
+const KIND_TAG = { info: '情報', item: '物品', material: '資料' } as const;
 
 export function ItemCard({ item, view, onOpen }: { item: ItemV; view: PlayView; onOpen: () => void }) {
   return (
@@ -18,7 +18,7 @@ export function ItemCard({ item, view, onOpen }: { item: ItemV; view: PlayView; 
           <img src={item.image} alt="" />
         </div>
       ) : (
-        <div className="item-card-noimg">{KIND_ICON[item.kind]}</div>
+        <div className="item-card-noimg">{KIND_TAG[item.kind]}</div>
       )}
       <div className="item-card-body">
         <div className="item-card-name">{item.name}</div>
@@ -44,7 +44,7 @@ export function ItemModal({ item, view, act, onClose }: { item: ItemV; view: Pla
       onClose={onClose}
       title={
         <span className="row">
-          {KIND_ICON[item.kind]} {item.name}
+          <span className="kind-tag">{KIND_TAG[item.kind]}</span> {item.name}
           {item.public && <span className="badge badge-green">公開中</span>}
         </span>
       }
@@ -60,17 +60,17 @@ export function ItemModal({ item, view, act, onClose }: { item: ItemV; view: Pla
                     if ((await act({ t: 'item.reveal', item: item.id })).ok) onClose();
                   }}
                 >
-                  📢 全員に公開
+                  全員に公開
                 </button>
               )}
               {!item.public && (
                 <button className="btn" onClick={() => setMode('share')}>
-                  👀 見せる
+                  見せる
                 </button>
               )}
               {item.transferable && (
                 <button className="btn" onClick={() => setMode('give')}>
-                  🤝 渡す
+                  渡す
                 </button>
               )}
             </>
@@ -155,12 +155,12 @@ export function DocsPanel({ view, onOpenItem }: { view: PlayView; onOpenItem: (i
       {mineHo && (
         <div className="side-section">
           <details className="doc-box" open>
-            <summary>📜 HO（ハンドアウト）</summary>
+            <summary>HO（ハンドアウト）</summary>
             <RichText text={mineHo.handout || '（なし）'} />
           </details>
           {mineHo.goals && (
             <details className="doc-box" open>
-              <summary>🎯 目標</summary>
+              <summary>目標</summary>
               <RichText text={mineHo.goals} />
             </details>
           )}

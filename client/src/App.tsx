@@ -1,4 +1,5 @@
 import { EditorPage } from './editor/EditorPage';
+import { AuthGate } from './lib/auth';
 import { Home } from './pages/Home';
 import { RoomPage } from './play/RoomPage';
 import { ToastHost } from './ui/Toasts';
@@ -11,7 +12,7 @@ export function App() {
   else page = <Home />;
   return (
     <>
-      {page}
+      <AuthGate>{page}</AuthGate>
       <ToastHost />
     </>
   );

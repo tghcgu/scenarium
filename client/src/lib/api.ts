@@ -1,33 +1,23 @@
-// サーバーAPIの呼び出し
-const KEY = 'nz:editorKey';
-
+// サーバーAPIの呼び出し（ログインはDiscordのセッションCookie）
 export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
     public data: unknown,
+    public code?: string,
   ) {
     super(message);
   }
-}
-
-export function getEditorKey() {
-  return localStorage.getItem(KEY) ?? '';
-}
-export function setEditorKey(k: string) {
-  if (k) localStorage.setItem(KEY, k);
-  else localStorage.removeItem(KEY);
 }
 
 export async function api<T = unknown>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
   const h: Record<string, string> = { ...headers };
   const isBlob = body instanceof Blob || body instanceof ArrayBuffer;
   if (body !== undefined && !isBlob) h['content-type'] = 'application/json';
-  const key = getEditorKey();
-  if (key) h['x-editor-key'] = key;
   const res = await fetch(path, {
     method,
     headers: h,
+    credentials: 'same-origin',
     body: body === undefined ? undefined : isBlob ? (body as BodyInit) : JSON.stringify(body),
   });
   const text = await res.text();
@@ -38,49 +28,39 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
     json = { error: text };
   }
   if (!res.ok) {
-    const j = json as { message?: string; error?: string; errors?: string[] };
-    const msg = j?.message ?? j?.error ?? `エラー（${res.status}）`;
-    throw new ApiError(res.status, j?.errors?.length ? `${msg}\n${j.errors.join('\n')}` : msg, json);
+    const j = json as { error?: string; code?: string };
+    if (res.status === 401 && j?.code === 'login') location.href = `/api/auth/login?return=${encodeURIComponent(location.pathname + location.search)}`;
+    throw new ApiError(res.status, j?.error ?? `エラー（${res.status}）`, json, j?.code);
   }
   return json as T;
 }
 
-export interface AppConfig {
-  publicUrl: string;
-  discord: { enabled: boolean; ready: boolean; inviteUrl?: string };
-  editor: { local: boolean; passwordSet: boolean; authed: boolean };
+export interface MeUser {
+  id: string;
+  name: string;
+  avatar?: string;
 }
 
-// 参加した部屋の記録（このブラウザだけ）
-export interface RecentRoom {
-  code: string;
-  title: string;
-  role: string;
-  ts: number;
+export interface Me {
+  user: MeUser | null;
+  admin: boolean;
+  devLogin: boolean;
+  discord: {
+    loginReady: boolean;
+    botReady: boolean;
+    appSecretReady: boolean;
+    clientId: string | null;
+    redirectUrl: string;
+    interactionsUrl: string;
+    inviteUrl: string | null;
+  };
 }
 
-export function tokenFor(code: string) {
-  return localStorage.getItem(`nz:token:${code}`);
+export function loginUrl() {
+  return `/api/auth/login?return=${encodeURIComponent(location.pathname + location.search)}`;
 }
-export function saveToken(code: string, token: string) {
-  localStorage.setItem(`nz:token:${code}`, token);
-}
-export function clearToken(code: string) {
-  localStorage.removeItem(`nz:token:${code}`);
-}
-export function recentRooms(): RecentRoom[] {
-  try {
-    return (JSON.parse(localStorage.getItem('nz:recent') ?? '[]') as RecentRoom[]).filter((r) => tokenFor(r.code));
-  } catch {
-    return [];
-  }
-}
-export function rememberRoom(r: RecentRoom) {
-  const list = recentRooms().filter((x) => x.code !== r.code);
-  list.unshift(r);
-  localStorage.setItem('nz:recent', JSON.stringify(list.slice(0, 12)));
-}
-export function forgetRoom(code: string) {
-  localStorage.setItem('nz:recent', JSON.stringify(recentRooms().filter((x) => x.code !== code)));
-  clearToken(code);
+
+export async function logout() {
+  await api('POST', '/api/auth/logout');
+  location.href = '/';
 }

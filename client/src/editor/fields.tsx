@@ -1,7 +1,7 @@
 // エディターのフォーム部品
 import { type CSSProperties, type ReactNode, useRef } from 'react';
 import type { Phase } from '../../../shared/scenario';
-import { findAsset, PHASE_KIND_ICON } from '../../../shared/scenario';
+import { findAsset } from '../../../shared/scenario';
 import { cx } from '../lib/util';
 import { useEd } from './context';
 
@@ -204,7 +204,7 @@ export function PhaseSelect({ value, onChange, filter, className, placeholder }:
       {sc.phases.map((p, i) =>
         !filter || filter(p) ? (
           <option key={p.id} value={p.id}>
-            {i + 1}. {PHASE_KIND_ICON[p.kind]} {p.name}
+            {i + 1}. {p.name}
           </option>
         ) : null,
       )}
@@ -219,4 +219,20 @@ export function TargetSelect({ value, onChange, withPublic, withAll }: { value?:
   if (withPublic) extra.push(['public', '全員に公開']);
   if (withAll) extra.push(['all', '全員']);
   return <CharSelect value={value} onChange={onChange} extra={extra} playableOnly />;
+}
+
+export function LocationSelect({ value, onChange, className, placeholder }: { value?: string; onChange: (v: string) => void; className?: string; placeholder?: string }) {
+  const { sc } = useEd();
+  const locs = sc.locations ?? [];
+  return (
+    <select className={cx('select', className)} value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{placeholder ?? '（場所を選ぶ）'}</option>
+      {locs.map((l) => (
+        <option key={l.id} value={l.id}>
+          {l.name}
+        </option>
+      ))}
+      {value && !locs.some((l) => l.id === value) && <option value={value}>（見つからない：{value}）</option>}
+    </select>
+  );
 }

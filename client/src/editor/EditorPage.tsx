@@ -1,16 +1,16 @@
 // シナリオエディター
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Asset, Phase, PhaseKind, Scenario } from '../../../shared/scenario';
-import { createPhase, findAsset, newId, PHASE_KIND_ICON, PHASE_KIND_LABEL } from '../../../shared/scenario';
+import { createPhase, findAsset, newId, PHASE_KIND_LABEL, PHASE_KIND_TAG } from '../../../shared/scenario';
 import { compileScript } from '../../../shared/script';
-import { ApiError, api, getEditorKey, setEditorKey } from '../lib/api';
+import { ApiError, api } from '../lib/api';
 import { cx, download } from '../lib/util';
-import { Logo } from '../pages/Home';
+import { Logo, UserChip } from '../pages/Home';
 import { Modal } from '../ui/Modal';
 import { toast } from '../ui/Toasts';
 import { EdContext, type EditorCtx, type UpdateOpts } from './context';
 import { PhaseEditor } from './PhaseEditor';
-import { AssetsEditor, CharactersEditor, ItemsEditor, MetaEditor, VariablesEditor } from './sections';
+import { AssetsEditor, CharactersEditor, ItemsEditor, LocationsEditor, MetaEditor, VariablesEditor } from './sections';
 
 type SaveState = 'saved' | 'dirty' | 'saving' | 'error';
 
@@ -50,39 +50,36 @@ function lint(sc: Scenario): Record<string, string[]> {
       if (el.type === 'input' && !(el.answers ?? []).length) w.push(`画面「${n}」：正解が設定されていません`);
       if (el.asset && !findAsset(sc.assets, el.asset)) w.push(`画面「${n}」：画像が見つかりません`);
     }
+    if (p.kind === 'explore' && !(sc.locations ?? []).length) w.push('探索フェーズですが、場所がまだありません（「場所」で作ってください）');
     if (w.length) out[p.id] = w;
   }
   return out;
 }
 
-function LoginGate({ onDone, message }: { onDone: () => void; message: string }) {
-  const [pw, setPw] = useState('');
+function NoPermission({ id, message }: { id: string; message: string }) {
   return (
     <div className="join-page">
       <div className="card join-card">
-        <h2>エディターにログイン</h2>
+        <h2>このシナリオは編集できません</h2>
         <p className="muted small">{message}</p>
-        <form
-          className="row row-nowrap"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            try {
-              const r = await api<{ key: string }>('POST', '/api/editor/login', { password: pw });
-              setEditorKey(r.key);
-              onDone();
-            } catch (err) {
-              toast((err as Error).message, 'error');
-            }
-          }}
-        >
-          <input className="input grow" type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="パスワード" autoFocus />
-          <button className="btn btn-primary" type="submit">
-            ログイン
+        <div className="row">
+          <button
+            className="btn btn-primary"
+            onClick={async () => {
+              try {
+                const r = await api<{ id: string }>('POST', `/api/scenarios/${id}/duplicate`);
+                location.href = `/edit/${r.id}`;
+              } catch (e) {
+                toast((e as Error).message, 'error');
+              }
+            }}
+          >
+            複製して自分のシナリオとして編集
           </button>
-        </form>
-        <a className="btn btn-ghost mt" href="/">
-          ← トップへ
-        </a>
+          <a className="btn" href="/">
+            トップへ
+          </a>
+        </div>
       </div>
     </div>
   );
@@ -153,6 +150,7 @@ export function EditorPage({ id }: { id: string }) {
   const [sc, setSc] = useState<Scenario | null>(null);
   const [assetUrls, setAssetUrls] = useState<Record<string, string>>({});
   const [error, setError] = useState<ApiError | null>(null);
+  const [visibility, setVisibility] = useState<'private' | 'public'>('private');
   const [section, setSection] = useState<string>(() => decodeURIComponent(location.hash.slice(1)) || 'meta');
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -168,8 +166,9 @@ export function EditorPage({ id }: { id: string }) {
 
   const load = useCallback(() => {
     setError(null);
-    api<{ scenario: Scenario; assetUrls: Record<string, string> }>('GET', `/api/scenarios/${id}`)
+    api<{ scenario: Scenario; assetUrls: Record<string, string>; visibility: 'private' | 'public' }>('GET', `/api/scenarios/${id}`)
       .then((r) => {
+        setVisibility(r.visibility === 'public' ? 'public' : 'private');
         scRef.current = r.scenario;
         setSc(r.scenario);
         setAssetUrls(r.assetUrls);
@@ -350,7 +349,7 @@ export function EditorPage({ id }: { id: string }) {
   );
   const warnings = useMemo(() => (sc ? lint(sc) : {}), [sc]);
 
-  if (error?.status === 401) return <LoginGate message={error.message} onDone={load} />;
+  if (error?.status === 403) return <NoPermission id={id} message={error.message} />;
   if (error)
     return (
       <div className="join-page">
@@ -395,7 +394,7 @@ export function EditorPage({ id }: { id: string }) {
 
   const exportJson = async (withAssets: boolean) => {
     if (saveState !== 'saved' && !(await saveNow())) return;
-    const res = await fetch(`/api/scenarios/${id}/export${withAssets ? '?assets=1' : ''}`, { headers: { 'x-editor-key': getEditorKey() } });
+    const res = await fetch(`/api/scenarios/${id}/export${withAssets ? '?assets=1' : ''}`, { credentials: 'same-origin' });
     if (!res.ok) return toast('書き出しに失敗しました', 'error');
     download(`${sc.meta.title || id}${withAssets ? '_素材込み' : ''}.json`, await res.blob());
   };
@@ -450,6 +449,23 @@ export function EditorPage({ id }: { id: string }) {
           <button className="icon-btn" title="やり直す（Ctrl+Y）" disabled={!future.current.length} onClick={() => (redo(), rerender((x) => x + 1))}>
             ↷
           </button>
+          <button
+            className={visibility === 'public' ? 'btn btn-sm btn-success' : 'btn btn-sm'}
+            title="公開すると、みんながこのシナリオで部屋を作って遊べます（編集・GMありの部屋は作者だけ）"
+            onClick={async () => {
+              const next = visibility === 'public' ? 'private' : 'public';
+              if (next === 'public' && !confirm('このシナリオを公開しますか？ ログインした人なら誰でも一覧に表示され、GMレスで遊べるようになります。')) return;
+              try {
+                await api('POST', `/api/scenarios/${id}/visibility`, { visibility: next });
+                setVisibility(next);
+                toast(next === 'public' ? '公開しました' : '非公開にしました', 'success');
+              } catch (e) {
+                toast((e as Error).message, 'error');
+              }
+            }}
+          >
+            {visibility === 'public' ? '公開中' : '非公開'}
+          </button>
           <button className="btn btn-sm" onClick={() => setHistoryOpen(true)}>
             保存履歴
           </button>
@@ -476,19 +492,21 @@ export function EditorPage({ id }: { id: string }) {
           <button className="btn btn-sm btn-primary" onClick={() => void test()}>
             ▶ テストプレイ
           </button>
+          <UserChip />
         </header>
         <div className="ed-body">
           <nav className="ed-nav">
-            {navItem('meta', '⚙ シナリオの設定')}
-            {navItem('chars', '🎭 キャラクター', sc.characters.length)}
-            {navItem('items', '📦 情報・アイテム', sc.items.length)}
-            {navItem('assets', '🖼 素材', sc.assets.length)}
-            {navItem('vars', '🔢 変数・フラグ', sc.variables.length)}
+            {navItem('meta', 'シナリオの設定')}
+            {navItem('chars', 'キャラクター', sc.characters.length)}
+            {navItem('items', '情報・アイテム', sc.items.length)}
+            {navItem('locs', '場所', (sc.locations ?? []).length)}
+            {navItem('assets', '素材', sc.assets.length)}
+            {navItem('vars', '変数・フラグ', sc.variables.length)}
             <div className="ed-nav-h">
               フェーズ（{sc.phases.length}）
               {totalWarn > 0 && (
-                <span className="badge badge-yellow" style={{ marginLeft: 6 }} title="フェーズ名の横の⚠にマウスを乗せると内容が見られます">
-                  ⚠ {totalWarn}
+                <span className="badge badge-yellow" style={{ marginLeft: 6 }} title="フェーズ名の横の「!」にマウスを乗せると内容が見られます">
+                  要確認 {totalWarn}
                 </span>
               )}
             </div>
@@ -517,17 +535,17 @@ export function EditorPage({ id }: { id: string }) {
                     <span className="phase-num">{String(i + 1).padStart(2, '0')}</span>
                     <span className="grow" style={{ minWidth: 0 }}>
                       <div className="phase-name ellipsis">
-                        {PHASE_KIND_ICON[p.kind]} {p.name}
-                        {p.isEnding ? ' 🏁' : ''}
+                        <span className="kind-tag">{PHASE_KIND_TAG[p.kind]}</span> {p.name}
+                        {p.isEnding ? '（エンド）' : ''}
                       </div>
                       <div className="phase-sub ellipsis">
                         {PHASE_KIND_LABEL[p.kind]} → {nextLabel(sc, p)}
-                        {p.timer ? ` ・⏱${Math.round(p.timer / 60)}分` : ''}
+                        {p.timer ? ` ・${Math.round(p.timer / 60)}分` : ''}
                       </div>
                     </span>
                     {w && (
                       <span className="badge badge-yellow" title={w.join('\n')}>
-                        ⚠{w.length}
+                        !{w.length}
                       </span>
                     )}
                   </button>
@@ -540,10 +558,10 @@ export function EditorPage({ id }: { id: string }) {
                         ↓
                       </button>
                       <button className="icon-btn" title="複製" onClick={() => dupPhase(i)}>
-                        ⧉
+                        複製
                       </button>
                       <button className="icon-btn" title="削除" onClick={() => delPhase(i)}>
-                        🗑
+                        削除
                       </button>
                     </div>
                   )}
@@ -560,7 +578,7 @@ export function EditorPage({ id }: { id: string }) {
               <option value="">＋ フェーズを追加…</option>
               {(Object.keys(PHASE_KIND_LABEL) as PhaseKind[]).map((k) => (
                 <option key={k} value={k}>
-                  {PHASE_KIND_ICON[k]} {PHASE_KIND_LABEL[k]}
+                  {PHASE_KIND_LABEL[k]}
                 </option>
               ))}
             </select>
@@ -569,6 +587,7 @@ export function EditorPage({ id }: { id: string }) {
             {section === 'meta' && <MetaEditor />}
             {section === 'chars' && <CharactersEditor />}
             {section === 'items' && <ItemsEditor />}
+            {section === 'locs' && <LocationsEditor />}
             {section === 'assets' && <AssetsEditor />}
             {section === 'vars' && <VariablesEditor />}
             {phaseId && (
@@ -576,7 +595,7 @@ export function EditorPage({ id }: { id: string }) {
                 {warnings[phaseId] && (
                   <div className="notice notice-warn" style={{ margin: '14px 22px 0' }}>
                     {warnings[phaseId].slice(0, 6).map((w, i) => (
-                      <div key={i}>⚠ {w}</div>
+                      <div key={i}>・{w}</div>
                     ))}
                   </div>
                 )}

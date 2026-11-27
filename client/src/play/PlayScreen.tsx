@@ -1,8 +1,6 @@
 // プレイ画面の全体レイアウト
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { PlayView, TimerV } from '../../../shared/protocol';
-import { PHASE_KIND_ICON } from '../../../shared/scenario';
-import { type AppConfig, api } from '../lib/api';
 import { audio } from '../lib/audio';
 import type { Act, ConnStatus, PopupFx, RoomHandle } from '../lib/room';
 import { cx, fmtTime } from '../lib/util';
@@ -24,7 +22,7 @@ function Timer({ timer, now }: { timer: TimerV; now: () => number }) {
   const left = timer.running && timer.endsAt ? timer.endsAt - now() : (timer.remaining ?? 0);
   return (
     <span className={cx('timer', timer.running && left < 60000 && 'timer-low', !timer.running && 'timer-paused')} title="残り時間">
-      {!timer.running && '⏸ '}
+      {!timer.running && '停止中 '}
       {fmtTime(left)}
     </span>
   );
@@ -39,7 +37,7 @@ function AudioControl() {
   return (
     <span className="row row-nowrap" style={{ gap: 4 }}>
       <button className="icon-btn" title={audio.muted ? '音を出す' : 'ミュート'} onClick={() => audio.toggleMute()}>
-        {audio.muted ? '🔇' : '🔊'}
+        {audio.muted ? '音なし' : '音あり'}
       </button>
       <input
         type="range"
@@ -62,13 +60,13 @@ function TopBar({ view, now, status }: { view: PlayView; now: () => number; stat
   return (
     <header className="play-top">
       <a className="logo" href="/" style={{ fontSize: 16 }} title="トップへ">
-        <span className="logo-mark" style={{ width: 28, height: 28, fontSize: 15 }}>
-          🔎
+        <span className="logo-mark" style={{ width: 28, height: 28, fontSize: 16 }}>
+          謎
         </span>
       </a>
       <span className="play-title ellipsis">{view.room.title}</span>
       <span className="phase-pill ellipsis">
-        {view.room.status === 'lobby' ? '🚪 ロビー' : view.room.status === 'ended' ? '🏁 終了' : ph ? `${PHASE_KIND_ICON[ph.kind]} ${ph.name}` : '―'}
+        {view.room.status === 'lobby' ? 'ロビー' : view.room.status === 'ended' ? '終了' : ph ? ph.name : '―'}
       </span>
       <Timer timer={view.timer} now={now} />
       <span className="spacer" />
@@ -86,16 +84,38 @@ function TopBar({ view, now, status }: { view: PlayView; now: () => number; stat
   );
 }
 
-function BottomBar({ view, act }: { view: PlayView; act: Act }) {
+/** Discordの入室・退室音はBotからは消せない（各自のDiscordアプリの設定）ので、消し方を案内する */
+function VoiceSoundHelp({ onClose }: { onClose: () => void }) {
+  return (
+    <Modal open onClose={onClose} title="移動のたびに鳴る音を消すには" size="sm">
+      <p className="small">
+        ボイスチャンネルの入室・退室の音は、Discordの仕様で<b>一人ひとりのDiscordアプリの設定</b>でしか消せません（Botやサーバーの設定では消せません）。
+      </p>
+      <ol className="small" style={{ paddingLeft: 20, lineHeight: 1.8 }}>
+        <li>
+          パソコン版Discordの左下の<b>歯車（ユーザー設定）</b>を開く
+        </li>
+        <li>
+          <b>通知</b> → <b>サウンド</b>の一覧で、ユーザーの<b>参加・退出・移動</b>の音をオフにする
+        </li>
+      </ol>
+      <p className="small muted">誰かが同じ場所に来たことに気づきにくくなるので、ゲームに合わせて選んでください。</p>
+    </Modal>
+  );
+}
+
+function BottomBar({ view, act, setViewAs }: { view: PlayView; act: Act; setViewAs: (id: string | undefined) => void }) {
   const r = view.ready;
   const s = view.script;
   const discordLinked = !!view.room.discord?.linked;
+  const [soundHelp, setSoundHelp] = useState(false);
   return (
     <div className="play-bottom">
+      {soundHelp && <VoiceSoundHelp onClose={() => setSoundHelp(false)} />}
       {view.test && (
         <span className="testbar">
-          🧪 テストプレイ　視点：
-          <select className="select select-sm" style={{ width: 'auto' }} value={view.test.viewAs} onChange={(e) => void act({ t: 'test.viewAs', memberId: e.target.value })}>
+          テストプレイ　視点：
+          <select className="select select-sm" style={{ width: 'auto' }} value={view.test.viewAs} onChange={(e) => setViewAs(e.target.value === view.test!.options[0]?.memberId ? undefined : e.target.value)}>
             {view.test.options.map((o) => (
               <option key={o.memberId} value={o.memberId}>
                 {o.label}
@@ -104,14 +124,24 @@ function BottomBar({ view, act }: { view: PlayView; act: Act }) {
           </select>
         </span>
       )}
-      {discordLinked && view.me.role === 'player' && view.room.status === 'playing' && (
+      {discordLinked && view.room.discord?.mainVoiceUrl && view.me.role !== 'gm' && (
+        <a className="btn btn-sm btn-ghost" href={view.room.discord.mainVoiceUrl} target="_blank" rel="noreferrer" title="Discordでボイスチャンネルを開きます。一度入れば、あとは画面の操作に合わせて自動で移動します">
+          Discordのボイスに入る
+        </a>
+      )}
+      {discordLinked && view.room.discord?.locVoice && (
+        <button className="btn btn-sm btn-ghost" onClick={() => setSoundHelp(true)} title="場所を移動するたびにDiscordで鳴る入室・退室音の消し方">
+          移動の音を消すには
+        </button>
+      )}
+      {discordLinked && view.me.role === 'player' && view.room.status === 'playing' && !view.locations && (
         <span className="row" style={{ gap: 4 }}>
           <button className="btn btn-sm btn-ghost" title="Discordの全体ボイスチャンネルへ移動" onClick={() => void act({ t: 'voice', target: 'main' })}>
-            🔊 全体へ
+            全体へ
           </button>
           {view.room.discord?.channels && view.me.charId && (
             <button className="btn btn-sm btn-ghost" title="自分のキャラの個室ボイスへ移動" onClick={() => void act({ t: 'voice', target: 'private' })}>
-              🔒 個室へ
+              個室へ
             </button>
           )}
         </span>
@@ -123,7 +153,7 @@ function BottomBar({ view, act }: { view: PlayView; act: Act }) {
             準備完了 {r.count}/{r.total}
           </span>
           <button className={cx('btn btn-lg', r.mine ? 'btn-success' : '')} onClick={() => void act({ t: 'ready', value: !r.mine })}>
-            {r.mine ? '✔ 準備完了（取り消す）' : '準備完了'}
+            {r.mine ? '準備完了を取り消す' : '準備完了'}
           </button>
         </>
       )}
@@ -180,16 +210,10 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
   const control = view.me.control;
   const [tab, setTab] = useState<Tab>(control ? 'gm' : 'docs');
   const [openItem, setOpenItem] = useState<string | null>(null);
-  const [publicUrl, setPublicUrl] = useState(location.origin);
   const lastChat = view.chat.findLast((c) => c.kind !== 'system');
   const [seenChat, setSeenChat] = useState(lastChat?.id);
   const [seenItems, setSeenItems] = useState(view.items.length);
 
-  useEffect(() => {
-    api<AppConfig>('GET', '/api/config')
-      .then((c) => setPublicUrl(c.publicUrl))
-      .catch(() => {});
-  }, []);
   useEffect(() => {
     audio.setBgm(view.bgm?.url ?? null);
   }, [view.bgm?.url]);
@@ -216,7 +240,7 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
 
   const unreadChat = tab !== 'chat' && lastChat && lastChat.id !== seenChat && lastChat.from !== view.me.memberId;
   const newItems = tab !== 'docs' && view.items.length > seenItems;
-  const inviteUrl = `${publicUrl}/r/${view.room.code}`;
+  const inviteUrl = `${location.origin}/r/${view.room.code}`;
   const item = openItem ? (view.items.find((i) => i.id === openItem) ?? view.gm?.items.find((i) => i.id === openItem)) : undefined;
   const popup = popups[0];
 
@@ -237,7 +261,7 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
           <div className="stage-wrap">
             <Stage view={view} act={act} now={now} inviteUrl={inviteUrl} onOpenItem={setOpenItem} />
           </div>
-          <BottomBar view={view} act={act} />
+          <BottomBar view={view} act={act} setViewAs={room.setViewAs} />
         </div>
         <aside className="side">
           <div className="tabs">
@@ -260,7 +284,7 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
       </div>
       {item && <ItemModal item={item} view={view} act={act} onClose={() => setOpenItem(null)} />}
       {popup && !item && <PopupModal key={popup.id} popup={popup} view={view} act={act} onClose={() => dismissPopup(popup.id)} />}
-      {status === 'disconnected' && <div className="connection-bar">⚠ 接続が切れました。再接続しています…</div>}
+      {status === 'disconnected' && <div className="connection-bar">接続が切れました。再接続しています…</div>}
     </div>
   );
 }

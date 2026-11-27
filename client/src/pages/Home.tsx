@@ -1,43 +1,68 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ScenarioSummary, ScenarioTemplate } from '../../../shared/scenario';
-import { type AppConfig, api, forgetRoom, recentRooms, rememberRoom, saveToken, setEditorKey } from '../lib/api';
+import type { ScenarioListItem, ScenarioTemplate } from '../../../shared/scenario';
+import { api, logout } from '../lib/api';
+import { useMe } from '../lib/auth';
+import { copyText } from '../lib/util';
 import { Modal } from '../ui/Modal';
 import { toast } from '../ui/Toasts';
 
 const GM_MODE_LABEL = { gm: 'GM必須', gmless: 'GMレス', both: 'GMあり・なし両対応' } as const;
 
+interface MyRoom {
+  code: string;
+  title: string;
+  status: string;
+  test: boolean;
+  role: string;
+  updatedAt: number;
+}
+
 export function Logo() {
   return (
     <a className="logo" href="/">
-      <span className="logo-mark">🔎</span>謎卓
+      <span className="logo-mark">謎</span>謎卓
     </a>
   );
 }
 
+export function UserChip() {
+  const me = useMe();
+  return (
+    <span className="row row-nowrap" style={{ gap: 8 }}>
+      {me.user.avatar ? <img className="avatar" src={me.user.avatar} alt="" /> : <span className="avatar">{me.user.name.slice(0, 1)}</span>}
+      <span className="small ellipsis" style={{ maxWidth: 160 }}>
+        {me.user.name}
+      </span>
+      <button className="btn btn-sm btn-ghost" onClick={() => void logout()}>
+        ログアウト
+      </button>
+    </span>
+  );
+}
+
 export function Home() {
-  const [config, setConfig] = useState<AppConfig | null>(null);
-  const [list, setList] = useState<ScenarioSummary[] | null>(null);
-  const [creating, setCreating] = useState<ScenarioSummary | null>(null);
+  const [list, setList] = useState<ScenarioListItem[] | null>(null);
+  const [rooms, setRooms] = useState<MyRoom[]>([]);
+  const [creating, setCreating] = useState<ScenarioListItem | null>(null);
   const [newOpen, setNewOpen] = useState(false);
   const [code, setCode] = useState('');
-  const [recent, setRecent] = useState(recentRooms());
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = () => {
-    api<AppConfig>('GET', '/api/config').then(setConfig).catch(() => {});
-    api<ScenarioSummary[]>('GET', '/api/scenarios')
+    api<ScenarioListItem[]>('GET', '/api/scenarios')
       .then(setList)
-      .catch((e) => toast(e.message, 'error'));
+      .catch((e) => toast((e as Error).message, 'error'));
+    api<MyRoom[]>('GET', '/api/rooms')
+      .then(setRooms)
+      .catch(() => {});
   };
   useEffect(load, []);
-
-  const canEdit = !!config?.editor.authed;
 
   const startTest = async (id: string) => {
     const w = window.open('about:blank', '_blank');
     try {
-      const r = await api<{ code: string; token: string }>('POST', `/api/scenarios/${id}/test`, {});
-      const url = `/r/${r.code}#t=${encodeURIComponent(r.token)}`;
+      const r = await api<{ code: string }>('POST', `/api/scenarios/${id}/test`, {});
+      const url = `/r/${r.code}`;
       if (w) w.location.href = url;
       else location.href = url;
     } catch (e) {
@@ -49,7 +74,7 @@ export function Home() {
   const importJson = async (file: File) => {
     try {
       const json = JSON.parse(await file.text());
-      const sc = await api<ScenarioSummary>('POST', '/api/scenarios/import', json);
+      const sc = await api<{ id: string; title: string }>('POST', '/api/scenarios/import', json);
       toast(`「${sc.title}」を読み込みました`, 'success');
       load();
     } catch (e) {
@@ -57,17 +82,17 @@ export function Home() {
     }
   };
 
-  const duplicate = async (id: string) => {
+  const duplicate = async (sc: ScenarioListItem) => {
     try {
-      await api('POST', `/api/scenarios/${id}/duplicate`);
-      toast('複製しました', 'success');
-      load();
+      const r = await api<{ id: string }>('POST', `/api/scenarios/${sc.id}/duplicate`);
+      toast('複製しました。自分のシナリオとして編集できます', 'success');
+      location.href = `/edit/${r.id}`;
     } catch (e) {
       toast((e as Error).message, 'error');
     }
   };
 
-  const remove = async (sc: ScenarioSummary) => {
+  const remove = async (sc: ScenarioListItem) => {
     if (!confirm(`「${sc.title}」を削除します。元に戻せません。よろしいですか？`)) return;
     try {
       await api('DELETE', `/api/scenarios/${sc.id}`);
@@ -78,86 +103,90 @@ export function Home() {
     }
   };
 
+  const mine = (list ?? []).filter((s) => s.mine);
+  const others = (list ?? []).filter((s) => !s.mine);
+
+  const card = (sc: ScenarioListItem) => (
+    <div key={sc.id} className="sc-card">
+      <div className="sc-cover" style={sc.cover ? { backgroundImage: `url(${sc.cover})` } : undefined}>
+        <div className="sc-cover-title">{sc.title || '（無題）'}</div>
+      </div>
+      <div className="sc-body">
+        <div className="row">
+          <span className="badge">{sc.playersMin === sc.playersMax ? sc.playersMin : `${sc.playersMin}〜${sc.playersMax}`}人</span>
+          {sc.durationMin ? <span className="badge">{sc.durationMin}分</span> : null}
+          <span className="badge badge-accent">{GM_MODE_LABEL[sc.gmMode]}</span>
+          {sc.mine && <span className={sc.visibility === 'public' ? 'badge badge-green' : 'badge'}>{sc.visibility === 'public' ? '公開中' : '非公開'}</span>}
+          {!sc.mine && sc.ownerName && <span className="badge">作：{sc.ownerName}</span>}
+        </div>
+        <div className="sc-desc">{sc.description || 'ー'}</div>
+        <div className="sc-actions">
+          <button className="btn btn-primary btn-sm" onClick={() => setCreating(sc)}>
+            部屋を作る
+          </button>
+          {sc.canEdit && (
+            <>
+              <a className="btn btn-sm" href={`/edit/${sc.id}`}>
+                編集
+              </a>
+              <button className="btn btn-sm" onClick={() => startTest(sc.id)} title="自分がGMになり、全キャラを切り替えながら試せます">
+                ▶ テスト
+              </button>
+            </>
+          )}
+          <span className="spacer" />
+          <button className="icon-btn" title="複製して自分のシナリオにする" onClick={() => duplicate(sc)}>
+            複製
+          </button>
+          {sc.mine && (
+            <button className="icon-btn" title="削除" onClick={() => remove(sc)}>
+              削除
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <div className="home">
       <div className="home-hero">
         <Logo />
-        <div className="home-tagline">Discordで話しながら、ブラウザで遊ぶ。マダミス・ADV・脱出ゲームの卓ツール</div>
+        <div className="home-tagline grow">Discordで話しながら、ブラウザで遊ぶ。マダミス・ADV・脱出ゲームの卓ツール</div>
+        <UserChip />
       </div>
       <div className="home-grid">
         <div>
           <div className="section-title">
-            シナリオ
+            自分のシナリオ
             <span className="spacer" />
-            {canEdit && (
-              <>
-                <button className="btn btn-sm" onClick={() => fileRef.current?.click()}>
-                  JSONを読み込む
-                </button>
-                <button className="btn btn-sm btn-primary" onClick={() => setNewOpen(true)}>
-                  ＋ 新しいシナリオ
-                </button>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept="application/json,.json"
-                  hidden
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) void importJson(f);
-                    e.target.value = '';
-                  }}
-                />
-              </>
-            )}
+            <button className="btn btn-sm" onClick={() => fileRef.current?.click()}>
+              JSONを読み込む
+            </button>
+            <button className="btn btn-sm btn-primary" onClick={() => setNewOpen(true)}>
+              ＋ 新しいシナリオ
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="application/json,.json"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void importJson(f);
+                e.target.value = '';
+              }}
+            />
           </div>
           {!list ? (
             <div className="empty">読み込み中…</div>
-          ) : !list.length ? (
-            <div className="card empty">シナリオがありません。{canEdit ? '「＋ 新しいシナリオ」から作れます。' : ''}</div>
+          ) : !mine.length ? (
+            <div className="card empty mb">まだありません。「＋ 新しいシナリオ」で作るか、下のシナリオを「複製」して改造できます。</div>
           ) : (
-            <div className="sc-grid">
-              {list.map((sc) => (
-                <div key={sc.id} className="sc-card">
-                  <div className="sc-cover" style={sc.cover ? { backgroundImage: `url(${sc.cover})` } : undefined}>
-                    <div className="sc-cover-title">{sc.title || '（無題）'}</div>
-                  </div>
-                  <div className="sc-body">
-                    <div className="row">
-                      <span className="badge">
-                        👥 {sc.playersMin === sc.playersMax ? sc.playersMin : `${sc.playersMin}〜${sc.playersMax}`}人
-                      </span>
-                      {sc.durationMin ? <span className="badge">⏱ {sc.durationMin}分</span> : null}
-                      <span className="badge badge-accent">{GM_MODE_LABEL[sc.gmMode]}</span>
-                    </div>
-                    <div className="sc-desc">{sc.description || 'ー'}</div>
-                    <div className="sc-actions">
-                      <button className="btn btn-primary btn-sm" onClick={() => setCreating(sc)}>
-                        部屋を作る
-                      </button>
-                      {canEdit && (
-                        <>
-                          <a className="btn btn-sm" href={`/edit/${sc.id}`}>
-                            編集
-                          </a>
-                          <button className="btn btn-sm" onClick={() => startTest(sc.id)} title="自分がGMになり、全キャラを切り替えながら試せます">
-                            ▶ テスト
-                          </button>
-                          <span className="spacer" />
-                          <button className="icon-btn" title="複製" onClick={() => duplicate(sc.id)}>
-                            ⧉
-                          </button>
-                          <button className="icon-btn" title="削除" onClick={() => remove(sc)}>
-                            🗑
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
+            <div className="sc-grid mb">{mine.map(card)}</div>
           )}
+          <div className="section-title mt">みんなのシナリオ（公開）</div>
+          {list && !others.length ? <div className="card empty">公開されているシナリオはまだありません。</div> : <div className="sc-grid">{others.map(card)}</div>}
         </div>
 
         <div>
@@ -178,128 +207,111 @@ export function Home() {
             </form>
           </div>
 
-          {recent.length > 0 && (
+          {rooms.length > 0 && (
             <div className="card side-card">
               <div className="section-title">最近の部屋</div>
-              {recent.map((r) => (
-                <div key={r.code} className="row row-nowrap">
-                  <a className="recent-item grow" href={`/r/${r.code}`}>
-                    <span className="badge">{r.code}</span>
-                    <span className="grow ellipsis">{r.title}</span>
-                    <span className="faint small">{r.role}</span>
-                  </a>
-                  <button
-                    className="icon-btn"
-                    title="一覧から消す"
-                    onClick={() => {
-                      forgetRoom(r.code);
-                      setRecent(recentRooms());
-                    }}
-                  >
-                    ✕
-                  </button>
-                </div>
+              {rooms.map((r) => (
+                <a key={r.code} className="recent-item" href={`/r/${r.code}`}>
+                  <span className="badge">{r.code}</span>
+                  <span className="grow ellipsis">
+                    {r.title}
+                    {r.test ? '（テスト）' : ''}
+                  </span>
+                  <span className="faint small">{r.status === 'ended' ? '終了' : r.role === 'gm' ? 'GM' : r.role === 'spectator' ? '観戦' : 'PL'}</span>
+                </a>
               ))}
             </div>
           )}
 
-          <div className="card side-card">
-            <div className="section-title">Discord連携</div>
-            {!config ? null : config.discord.ready ? (
-              <>
-                <div className="row mb">
-                  <span className="dot dot-on" /> Botは動作中です
-                </div>
-                <div className="small muted mb">
-                  Discordのチャンネルで <code>/game new</code> を使うと卓が作られ、参加ボタンを押した人に専用リンクが届きます。
-                </div>
-                {config.discord.inviteUrl && (
-                  <a className="btn btn-sm btn-block" href={config.discord.inviteUrl} target="_blank" rel="noreferrer">
-                    Botをサーバーに招待する
-                  </a>
-                )}
-              </>
-            ) : config.discord.enabled ? (
-              <div className="small muted">Botに接続中…（しばらく待っても変わらない場合はトークンを確認してください）</div>
-            ) : (
-              <div className="small muted">
-                Botは未設定です。<code>.env</code> に <code>DISCORD_TOKEN</code> を書くと、Discordから卓を作ったり、キャラ別のボイスチャンネルに自動で移動したりできます（README参照）。
-              </div>
-            )}
-            {config && config.publicUrl.includes('localhost') && (
-              <div className="notice notice-warn mt small">
-                参加者に配るURLが <code>localhost</code> のままです。友達と遊ぶには <code>npm run share</code> で公開URLを作ってください。
-              </div>
-            )}
-          </div>
-
-          {config && !config.editor.authed && <EditorLogin config={config} onDone={load} />}
+          <DiscordCard />
 
           <div className="card side-card">
             <div className="section-title">遊び方</div>
             <ol className="steps">
               <li>Discordのボイスチャンネルに集まる</li>
-              <li>シナリオの「部屋を作る」（またはDiscordで /game new）</li>
-              <li>部屋のURLをDiscordに貼って、みんなに開いてもらう</li>
-              <li>話しながら、画面の指示に沿って進める</li>
+              <li>シナリオの「部屋を作る」</li>
+              <li>GMパネルからDiscordのサーバーと連携（ボイスの自動移動を使う場合）</li>
+              <li>部屋のURLをDiscordに貼る。みんなはURLを開いてDiscordでログインするだけ</li>
+              <li>あとは画面のクリックだけで進みます</li>
             </ol>
           </div>
         </div>
       </div>
 
-      {creating && <CreateRoomModal sc={creating} config={config} onClose={() => setCreating(null)} />}
+      {creating && <CreateRoomModal sc={creating} onClose={() => setCreating(null)} />}
       {newOpen && <NewScenarioModal onClose={() => setNewOpen(false)} />}
     </div>
   );
 }
 
-function EditorLogin({ config, onDone }: { config: AppConfig; onDone: () => void }) {
-  const [pw, setPw] = useState('');
-  if (!config.editor.passwordSet)
-    return (
-      <div className="card side-card small muted">
-        このPC以外からはシナリオの編集・GMありの部屋作成はできません（<code>.env</code> の <code>EDITOR_PASSWORD</code> を設定すると、パスワードで使えるようになります）。
-      </div>
-    );
+function DiscordCard() {
+  const me = useMe();
+  const d = me.discord;
+  const copy = async (t: string) => (await copyText(t)) && toast('コピーしました', 'success');
   return (
     <div className="card side-card">
-      <div className="section-title">エディターにログイン</div>
-      <form
-        className="row row-nowrap"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          try {
-            const r = await api<{ key: string }>('POST', '/api/editor/login', { password: pw });
-            setEditorKey(r.key);
-            toast('ログインしました', 'success');
-            onDone();
-          } catch (err) {
-            toast((err as Error).message, 'error');
-          }
-        }}
-      >
-        <input className="input grow" type="password" placeholder="パスワード" value={pw} onChange={(e) => setPw(e.target.value)} />
-        <button className="btn" type="submit">
-          ログイン
-        </button>
-      </form>
+      <div className="section-title">Discord連携</div>
+      {d.botReady ? (
+        <>
+          <div className="row mb">
+            <span className="dot dot-on" /> Botは使えます
+          </div>
+          <div className="small muted mb">部屋に入ってGMパネルの「Discord」から、サーバーと連携できます。Discordで <code>/game new</code> を使うこともできます。</div>
+          {d.inviteUrl && (
+            <a className="btn btn-sm btn-block" href={d.inviteUrl} target="_blank" rel="noreferrer">
+              Botをサーバーに招待する
+            </a>
+          )}
+        </>
+      ) : (
+        <div className="small muted">Botはまだ設定されていません（ログインだけ使えます）。</div>
+      )}
+      {me.admin && (
+        <div className="mt">
+          <div className="field-label mb">管理者向け</div>
+          <div className="small muted">Developer Portal の「Interactions Endpoint URL」に貼るURL：</div>
+          <div className="row row-nowrap mb">
+            <code className="ellipsis grow">{d.interactionsUrl}</code>
+            <button className="btn btn-sm" onClick={() => copy(d.interactionsUrl)}>
+              コピー
+            </button>
+          </div>
+          <div className="small muted">「OAuth2 → Redirects」に登録するURL：</div>
+          <div className="row row-nowrap mb">
+            <code className="ellipsis grow">{d.redirectUrl}</code>
+            <button className="btn btn-sm" onClick={() => copy(d.redirectUrl)}>
+              コピー
+            </button>
+          </div>
+          {d.botReady && (
+            <button
+              className="btn btn-sm btn-block"
+              onClick={async () => {
+                try {
+                  await api('POST', '/api/discord/register');
+                  toast('Discordのコマンド（/game）を登録しました', 'success');
+                } catch (e) {
+                  toast((e as Error).message, 'error');
+                }
+              }}
+            >
+              Discordのコマンドを登録する
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
-function CreateRoomModal({ sc, config, onClose }: { sc: ScenarioSummary; config: AppConfig | null; onClose: () => void }) {
-  const canGm = !!config?.editor.authed;
-  const defaultMode = sc.gmMode === 'gmless' || !canGm ? 'gmless' : 'gm';
-  const [mode, setMode] = useState<'gm' | 'gmless'>(sc.gmMode === 'gm' ? 'gm' : defaultMode);
-  const [name, setName] = useState(localStorage.getItem('nz:name') ?? '');
+function CreateRoomModal({ sc, onClose }: { sc: ScenarioListItem; onClose: () => void }) {
+  const canGm = sc.canEdit;
+  const [mode, setMode] = useState<'gm' | 'gmless'>(sc.gmMode === 'gm' || (canGm && sc.gmMode !== 'gmless') ? 'gm' : 'gmless');
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     setBusy(true);
     try {
-      localStorage.setItem('nz:name', name);
-      const r = await api<{ code: string; token: string }>('POST', '/api/rooms', { scenarioId: sc.id, mode, name });
-      saveToken(r.code, r.token);
-      rememberRoom({ code: r.code, title: sc.title, role: mode === 'gm' ? 'GM' : '進行役', ts: Date.now() });
+      const r = await api<{ code: string }>('POST', '/api/rooms', { scenarioId: sc.id, mode });
       location.href = `/r/${r.code}`;
     } catch (e) {
       toast((e as Error).message, 'error');
@@ -317,7 +329,7 @@ function CreateRoomModal({ sc, config, onClose }: { sc: ScenarioSummary; config:
           <button className="btn" onClick={onClose}>
             やめる
           </button>
-          <button className="btn btn-primary" disabled={busy || (mode === 'gm' && !canGm)} onClick={submit}>
+          <button className="btn btn-primary" disabled={busy || (mode === 'gm' && !canGm) || (mode === 'gmless' && sc.gmMode === 'gm')} onClick={submit}>
             作成して入室
           </button>
         </>
@@ -333,14 +345,10 @@ function CreateRoomModal({ sc, config, onClose }: { sc: ScenarioSummary; config:
           <input type="radio" checked={mode === 'gmless'} disabled={sc.gmMode === 'gm'} onChange={() => setMode('gmless')} />
           GMレス（あなたもプレイヤーとして参加。進行役になります）
         </label>
-        {!canGm && <div className="field-help">GMありの部屋は、シナリオを編集できる人だけが作れます（GMは全ての秘密を見られるため）。</div>}
-        {sc.gmMode === 'gm' && <div className="field-help">このシナリオはGMが必要です。</div>}
+        {!canGm && <div className="field-help">GMありの部屋は、シナリオの作者だけが作れます（GMはすべての秘密を見られるため）。</div>}
+        {sc.gmMode === 'gm' && !canGm && <div className="field-help">このシナリオはGMが必要なため、作者に部屋を作ってもらってください。</div>}
       </div>
-      <div className="field">
-        <label>あなたの名前</label>
-        <input className="input" value={name} maxLength={32} placeholder={mode === 'gm' ? 'GM' : 'ホスト'} onChange={(e) => setName(e.target.value)} />
-      </div>
-      <div className="small muted">作成後、部屋のURLをDiscordに貼って参加者に開いてもらいましょう。</div>
+      <div className="small muted">作成後、部屋のURLをDiscordに貼りましょう。みんなはURLを開いてDiscordでログインするだけで参加できます。</div>
     </Modal>
   );
 }
@@ -350,7 +358,7 @@ function NewScenarioModal({ onClose }: { onClose: () => void }) {
   const [template, setTemplate] = useState<ScenarioTemplate>('murder');
   const submit = async () => {
     try {
-      const sc = await api<ScenarioSummary>('POST', '/api/scenarios', { title: title || '新しいシナリオ', template });
+      const sc = await api<{ id: string }>('POST', '/api/scenarios', { title: title || '新しいシナリオ', template });
       location.href = `/edit/${sc.id}`;
     } catch (e) {
       toast((e as Error).message, 'error');

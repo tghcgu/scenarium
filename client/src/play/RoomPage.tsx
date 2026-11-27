@@ -1,6 +1,7 @@
-// /r/:code — 部屋に入る（専用リンクのトークン or ゲスト参加）
+// /r/:code — 部屋に入る（Discordでログインした本人として）
 import { useEffect, useState } from 'react';
-import { api, clearToken, rememberRoom, saveToken, tokenFor } from '../lib/api';
+import { api } from '../lib/api';
+import { useMe } from '../lib/auth';
 import { useRoom } from '../lib/room';
 import { toast } from '../ui/Toasts';
 import { PlayScreen } from './PlayScreen';
@@ -18,35 +19,32 @@ interface RoomInfo {
   memberCount: number;
   test: boolean;
   discord: boolean;
+  me: { member: boolean; role?: string };
 }
 
-function takeTokenFromHash(code: string): string | null {
-  const m = /[#&]t=([^&]+)/.exec(location.hash);
-  if (m) {
-    saveToken(code, decodeURIComponent(m[1]));
-    history.replaceState(null, '', location.pathname);
-  }
-  return tokenFor(code);
+function Message({ title, body }: { title: string; body?: string }) {
+  return (
+    <div className="join-page">
+      <div className="card join-card">
+        <h2>{title}</h2>
+        {body && <p className="muted">{body}</p>}
+        <a className="btn" href="/">
+          トップへ
+        </a>
+      </div>
+    </div>
+  );
 }
 
-function JoinGate({ code, invalid, onJoined }: { code: string; invalid: boolean; onJoined: (token: string) => void }) {
-  const [info, setInfo] = useState<RoomInfo | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [name, setName] = useState(localStorage.getItem('nz:name') ?? '');
+function JoinGate({ info, onJoined }: { info: RoomInfo; onJoined: () => void }) {
+  const me = useMe();
   const [spectator, setSpectator] = useState(false);
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    api<RoomInfo>('GET', `/api/rooms/${code}`)
-      .then(setInfo)
-      .catch((e) => setError(e.message));
-  }, [code]);
   const join = async () => {
-    if (!name.trim()) return toast('名前を入れてください', 'error');
     setBusy(true);
     try {
-      localStorage.setItem('nz:name', name.trim());
-      const r = await api<{ token: string }>('POST', `/api/rooms/${code}/join`, { name: name.trim(), spectator });
-      onJoined(r.token);
+      await api('POST', `/api/rooms/${info.code}/join`, { spectator });
+      onJoined();
     } catch (e) {
       toast((e as Error).message, 'error');
       setBusy(false);
@@ -55,57 +53,35 @@ function JoinGate({ code, invalid, onJoined }: { code: string; invalid: boolean;
   return (
     <div className="join-page">
       <div className="card join-card">
-        {error ? (
-          <>
-            <h2>部屋が見つかりません</h2>
-            <p className="muted">{error}</p>
-            <a className="btn" href="/">
-              トップへ
-            </a>
-          </>
-        ) : !info ? (
-          <div className="empty">読み込み中…</div>
+        <div className="join-cover" style={info.cover ? { backgroundImage: `url(${info.cover})` } : undefined} />
+        <h2 style={{ marginBottom: 4 }}>{info.title}</h2>
+        <div className="row mb">
+          <span className="badge">部屋 {info.code}</span>
+          <span className="badge">{info.mode === 'gm' ? 'GMあり' : 'GMレス'}</span>
+          <span className="badge">
+            {info.playersMin}〜{info.playersMax}人
+          </span>
+          <span className="badge">{info.status === 'lobby' ? '募集中' : info.status === 'playing' ? 'プレイ中' : '終了'}</span>
+        </div>
+        {info.test ? (
+          <p className="muted">これはテストプレイ用の部屋です。</p>
+        ) : !info.allowGuests ? (
+          <p className="muted">この部屋は、進行役がDiscordに出した案内の「参加する」ボタンを押してから入ってください。</p>
         ) : (
           <>
-            <div className="join-cover" style={info.cover ? { backgroundImage: `url(${info.cover})` } : undefined} />
-            <h2 style={{ marginBottom: 4 }}>{info.title}</h2>
             <div className="row mb">
-              <span className="badge">部屋 {info.code}</span>
-              <span className="badge">{info.mode === 'gm' ? 'GMあり' : 'GMレス'}</span>
-              <span className="badge">
-                👥 {info.playersMin}〜{info.playersMax}人
+              {me.user.avatar ? <img className="avatar" src={me.user.avatar} alt="" /> : <span className="avatar">{me.user.name.slice(0, 1)}</span>}
+              <span>
+                <b>{me.user.name}</b> として参加します
               </span>
-              <span className="badge">{info.status === 'lobby' ? '募集中' : info.status === 'playing' ? 'プレイ中' : '終了'}</span>
             </div>
-            {invalid && <div className="notice notice-warn mb">保存されていた参加情報が使えなくなりました（退出したか、リンクが再発行されました）。</div>}
-            {info.test ? (
-              <p className="muted">これはテストプレイ用の部屋です。</p>
-            ) : !info.allowGuests ? (
-              <p className="muted">
-                この部屋は{info.discord ? 'Discordの卓の案内にある「参加する」ボタン' : '進行役から送られる専用リンク'}から入ってください。
-              </p>
-            ) : (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void join();
-                }}
-              >
-                <div className="field">
-                  <label>あなたの名前（Discordの名前など）</label>
-                  <input className="input" autoFocus value={name} maxLength={32} onChange={(e) => setName(e.target.value)} />
-                </div>
-                <div className="field">
-                  <label className="check">
-                    <input type="checkbox" checked={spectator} onChange={(e) => setSpectator(e.target.checked)} />
-                    観戦者として入る（プレイには参加しません）
-                  </label>
-                </div>
-                <button className="btn btn-primary btn-block btn-lg" disabled={busy} type="submit">
-                  入室する
-                </button>
-              </form>
-            )}
+            <label className="check mb">
+              <input type="checkbox" checked={spectator} onChange={(e) => setSpectator(e.target.checked)} />
+              観戦者として入る（プレイには参加しません）
+            </label>
+            <button className="btn btn-primary btn-block btn-lg" disabled={busy} onClick={join}>
+              入室する
+            </button>
           </>
         )}
       </div>
@@ -114,54 +90,26 @@ function JoinGate({ code, invalid, onJoined }: { code: string; invalid: boolean;
 }
 
 export function RoomPage({ code }: { code: string }) {
-  const [token, setToken] = useState<string | null>(() => takeTokenFromHash(code));
-  const room = useRoom(code, token);
-  const v = room.view;
+  const [info, setInfo] = useState<RoomInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [joined, setJoined] = useState(false);
+  const room = useRoom(code, joined);
 
   useEffect(() => {
-    const onHash = () => setToken(takeTokenFromHash(code));
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
+    api<RoomInfo>('GET', `/api/rooms/${code}`)
+      .then((i) => {
+        setInfo(i);
+        if (i.me.member) setJoined(true);
+      })
+      .catch((e) => setError((e as Error).message));
   }, [code]);
 
-  useEffect(() => {
-    if (!v) return;
-    const role = v.me.role === 'gm' ? 'GM' : v.me.role === 'spectator' ? '観戦' : v.me.host ? '進行役' : 'プレイヤー';
-    rememberRoom({ code, title: v.room.title + (v.room.test ? '（テスト）' : ''), role, ts: Date.now() });
-  }, [code, v?.room.title, v?.me.role, v?.me.host, v?.room.test]);
-
-  useEffect(() => {
-    if (room.status === 'auth' || room.status === 'kicked') clearToken(code);
-  }, [room.status, code]);
-
-  if (room.status === 'kicked')
-    return (
-      <div className="join-page">
-        <div className="card join-card">
-          <h2>部屋から退出しました</h2>
-          <p className="muted">進行役によって退出させられました。</p>
-          <a className="btn" href="/">
-            トップへ
-          </a>
-        </div>
-      </div>
-    );
-  if (!token || room.status === 'auth')
-    return (
-      <JoinGate
-        code={code}
-        invalid={room.status === 'auth'}
-        onJoined={(t) => {
-          saveToken(code, t);
-          setToken(t);
-        }}
-      />
-    );
-  if (!v)
-    return (
-      <div className="join-page">
-        <div className="empty">{room.status === 'disconnected' ? 'サーバーに接続できません。再接続しています…' : '接続中…'}</div>
-      </div>
-    );
+  if (error) return <Message title="部屋が見つかりません" body={error} />;
+  if (!info) return <div className="join-page empty">読み込み中…</div>;
+  if (!joined) return <JoinGate info={info} onJoined={() => setJoined(true)} />;
+  if (room.status === 'kicked') return <Message title="部屋から退出しました" body="進行役によって退出させられたか、部屋がなくなりました。" />;
+  if (room.status === 'notFound') return <Message title="部屋が見つかりません" body="部屋が削除された可能性があります。" />;
+  if (room.status === 'notMember') return <JoinGate info={info} onJoined={() => location.reload()} />;
+  if (!room.view) return <div className="join-page empty">{room.status === 'disconnected' ? 'サーバーに接続できません。再接続しています…' : '読み込み中…'}</div>;
   return <PlayScreen room={room} />;
 }

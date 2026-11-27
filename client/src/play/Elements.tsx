@@ -77,7 +77,7 @@ export function ElementVisual(p: ElementVisualProps) {
       return (
         <div
           className={cx('el el-button', s?.shadow && 'el-shadow', p.disabled && 'el-disabled', hidden)}
-          style={{ background: '#3b5bdb', color: '#fff', borderRadius: '1cqh', ...css }}
+          style={{ background: '#2f2f33', color: '#fff', borderRadius: '0.2cqh', ...css }}
           onClick={onClick}
           role={interactive ? 'button' : undefined}
         >
@@ -90,7 +90,7 @@ export function ElementVisual(p: ElementVisualProps) {
               {p.remaining != null ? `${p.costText ? '・' : ''}残り${p.remaining}` : ''}
             </span>
           )}
-          {p.done && <span className="el-done-mark">✔ 調査済み</span>}
+          {p.done && <span className="el-done-mark">調査済み</span>}
         </div>
       );
     case 'panel':
@@ -126,16 +126,16 @@ export function ElementVisual(p: ElementVisualProps) {
       const visible = it?.visible ?? true;
       return (
         <div className={cx('el el-item', !visible && 'el-item-back', hidden)} style={{ borderRadius: css.borderRadius }} onClick={p.editor ? undefined : p.onClick}>
-          {visible && it?.image ? <img src={it.image} alt="" /> : <span style={{ flex: 1, display: 'flex', alignItems: 'center', fontSize: '5cqh' }}>{visible ? '📄' : '？'}</span>}
+          {visible && it?.image ? <img src={it.image} alt="" /> : <span style={{ flex: 1, display: 'flex', alignItems: 'center', fontSize: '5cqh' }}>{visible ? '資料' : '？'}</span>}
           <span className="el-item-name">{it?.name ?? '情報・アイテム'}</span>
         </div>
       );
     }
     case 'input':
       return (
-        <div className={cx('el el-input', hidden)} style={{ background: '#1f2937', color: '#fff', borderRadius: '1cqh', ...css }}>
+        <div className={cx('el el-input', hidden)} style={{ background: '#222224', color: '#fff', borderRadius: '0.2cqh', ...css }}>
           {p.done ? (
-            <span className="el-solved">✔ {p.label ? `${p.label}：` : ''}解決済み</span>
+            <span className="el-solved">{p.label ? `${p.label}：` : ''}解決済み</span>
           ) : p.editor ? (
             <>
               <input placeholder={p.label ?? '答えを入力'} disabled />

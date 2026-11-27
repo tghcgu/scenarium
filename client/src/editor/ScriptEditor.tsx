@@ -175,7 +175,7 @@ export function ScriptEditor({ phase, phaseIndex }: { phase: Phase; phaseIndex: 
           <div className="err-list">
             {prog.errors.slice(0, 12).map((e, i) => (
               <div key={i}>
-                ⚠ {e.line}行目：{e.message}
+                {e.line}行目：{e.message}
               </div>
             ))}
           </div>
@@ -250,6 +250,18 @@ export function ScriptEditor({ phase, phaseIndex }: { phase: Phase; phaseIndex: 
                     </button>
                   </span>
                 ))}
+            </div>
+          </>
+        )}
+        {(sc.locations ?? []).length > 0 && (
+          <>
+            <div className="palette-group">場所へ移動</div>
+            <div className="chips">
+              {(sc.locations ?? []).map((l) => (
+                <button key={l.id} className="chip" onClick={() => insert(`@移動 ${l.name}`)}>
+                  {l.name}
+                </button>
+              ))}
             </div>
           </>
         )}

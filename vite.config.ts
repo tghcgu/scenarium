@@ -1,7 +1,8 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-const SERVER = `http://localhost:${process.env.PORT ?? 3000}`;
+// 開発中は wrangler pages dev（ポート8788）に /api と /media を中継する
+const BACKEND = 'http://127.0.0.1:8788';
 
 export default defineConfig({
   root: 'client',
@@ -14,9 +15,8 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': SERVER,
-      '/media': SERVER,
-      '/socket.io': { target: SERVER, ws: true },
+      '/api': BACKEND,
+      '/media': BACKEND,
     },
   },
 });

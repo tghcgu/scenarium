@@ -1,7 +1,7 @@
 {
   "format": "nazotaku/1",
   "id": "sample-kieta-genkou",
-  "updatedAt": 1795694123443,
+  "updatedAt": 1795756673595,
   "meta": {
     "title": "消えた原稿と三つの嘘",
     "shortTitle": "消えた原稿",
@@ -86,6 +86,12 @@
       "name": "水筒",
       "kind": "image",
       "file": "assets/thermos.svg"
+    },
+    {
+      "id": "as_lib",
+      "name": "図書室",
+      "kind": "image",
+      "file": "assets/library.svg"
     }
   ],
   "characters": [
@@ -225,6 +231,375 @@
       "visible": true
     }
   ],
+  "locations": [
+    {
+      "id": "loc_hall",
+      "name": "廊下",
+      "description": "部室・美術室・図書室へ行けます。",
+      "voice": true,
+      "screen": {
+        "background": "as_hall",
+        "elements": [
+          {
+            "id": "el_go_club",
+            "type": "button",
+            "name": "部室へ",
+            "x": 5,
+            "y": 18,
+            "w": 26,
+            "h": 14,
+            "label": "部室へ",
+            "sub": "移動する",
+            "style": {
+              "bg": "#7a3b22",
+              "fg": "#ffffff",
+              "size": 4.2,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_club",
+                "who": "actor"
+              }
+            ]
+          },
+          {
+            "id": "el_go_art",
+            "type": "button",
+            "name": "美術室へ",
+            "x": 37,
+            "y": 18,
+            "w": 26,
+            "h": 14,
+            "label": "美術室へ",
+            "sub": "移動する",
+            "style": {
+              "bg": "#2f5a3e",
+              "fg": "#ffffff",
+              "size": 4.2,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_art",
+                "who": "actor"
+              }
+            ]
+          },
+          {
+            "id": "el_go_lib",
+            "type": "button",
+            "name": "図書室へ",
+            "x": 69,
+            "y": 18,
+            "w": 26,
+            "h": 14,
+            "label": "図書室へ",
+            "sub": "移動する",
+            "style": {
+              "bg": "#3b3f63",
+              "fg": "#ffffff",
+              "size": 4.2,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_lib",
+                "who": "actor"
+              }
+            ]
+          },
+          {
+            "id": "el_hall",
+            "type": "button",
+            "name": "廊下",
+            "x": 20,
+            "y": 52,
+            "w": 27,
+            "h": 18,
+            "label": "廊下",
+            "sub": "を調べる",
+            "style": {
+              "bg": "#6b5320",
+              "fg": "#ffffff",
+              "size": 3.4,
+              "radius": 2,
+              "shadow": true
+            },
+            "cost": {
+              "var": "v_point",
+              "amount": 1
+            },
+            "gives": [
+              "i_tissue",
+              "i_witness"
+            ],
+            "once": "none",
+            "onClick": []
+          },
+          {
+            "id": "el_ask",
+            "type": "button",
+            "name": "部長に話を聞く",
+            "x": 53,
+            "y": 52,
+            "w": 27,
+            "h": 18,
+            "label": "部長に話を聞く",
+            "sub": "（ポイント不要）",
+            "style": {
+              "bg": "#3a3a3e",
+              "fg": "#ffffff",
+              "size": 3.4,
+              "radius": 2,
+              "shadow": true
+            },
+            "once": "perChar",
+            "onClick": [
+              {
+                "do": "show",
+                "to": "actor",
+                "title": "白石部長",
+                "text": "「15時半に職員室に行くとき、原稿は確かにロッカーに入れたの。鍵？　かけてないわよ。部室の誰かが盗むなんて、思わないもの……」"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "loc_club",
+      "name": "部室",
+      "description": "ロッカーや部長の机をクリックして調べよう（1回＝調査ポイント1）。",
+      "voice": true,
+      "screen": {
+        "background": "as_club",
+        "elements": [
+          {
+            "id": "el_locker",
+            "type": "panel",
+            "name": "ロッカー",
+            "x": 4,
+            "y": 20,
+            "w": 28,
+            "h": 52,
+            "label": "ロッカーを調べる",
+            "cost": {
+              "var": "v_point",
+              "amount": 1
+            },
+            "gives": [
+              "i_bookmark",
+              "i_stain"
+            ],
+            "once": "none",
+            "onClick": []
+          },
+          {
+            "id": "el_desk",
+            "type": "panel",
+            "name": "部長の机",
+            "x": 35,
+            "y": 51,
+            "w": 33,
+            "h": 27,
+            "label": "部長の机を調べる",
+            "cost": {
+              "var": "v_point",
+              "amount": 1
+            },
+            "gives": [
+              "i_resign",
+              "i_thermos"
+            ],
+            "once": "none",
+            "onClick": []
+          },
+          {
+            "id": "el_back",
+            "type": "button",
+            "name": "廊下へ戻る",
+            "x": 3,
+            "y": 85,
+            "w": 20,
+            "h": 10,
+            "label": "← 廊下へ戻る",
+            "style": {
+              "bg": "#2e2e33",
+              "fg": "#ffffff",
+              "size": 3.2,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_hall",
+                "who": "actor"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "loc_art",
+      "name": "美術室",
+      "description": "絵の乾燥棚や、入口の記録用紙を調べられます。",
+      "voice": true,
+      "screen": {
+        "background": "as_art",
+        "elements": [
+          {
+            "id": "el_rack",
+            "type": "panel",
+            "name": "乾燥棚",
+            "x": 72,
+            "y": 18,
+            "w": 21,
+            "h": 62,
+            "label": "乾燥棚を調べる",
+            "cost": {
+              "var": "v_point",
+              "amount": 1
+            },
+            "gives": [
+              "i_rack"
+            ],
+            "once": "none",
+            "onClick": []
+          },
+          {
+            "id": "el_artlog",
+            "type": "button",
+            "name": "入口の記録用紙",
+            "x": 3,
+            "y": 72,
+            "w": 24,
+            "h": 10,
+            "label": "入口の記録用紙",
+            "style": {
+              "bg": "#45403a",
+              "fg": "#ffffff",
+              "size": 3,
+              "radius": 2,
+              "shadow": true
+            },
+            "cost": {
+              "var": "v_point",
+              "amount": 1
+            },
+            "gives": [
+              "i_artlog"
+            ],
+            "once": "none",
+            "onClick": []
+          },
+          {
+            "id": "el_back",
+            "type": "button",
+            "name": "廊下へ戻る",
+            "x": 3,
+            "y": 85,
+            "w": 20,
+            "h": 10,
+            "label": "← 廊下へ戻る",
+            "style": {
+              "bg": "#2e2e33",
+              "fg": "#ffffff",
+              "size": 3.2,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_hall",
+                "who": "actor"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "loc_lib",
+      "name": "図書室",
+      "description": "貸出カウンターに利用者名簿がありそうだ。右の扉からも廊下へ戻れます。",
+      "voice": true,
+      "screen": {
+        "background": "as_lib",
+        "elements": [
+          {
+            "id": "el_counter",
+            "type": "panel",
+            "name": "貸出カウンター",
+            "x": 55,
+            "y": 57,
+            "w": 24,
+            "h": 22,
+            "label": "貸出カウンターを調べる",
+            "cost": {
+              "var": "v_point",
+              "amount": 1
+            },
+            "gives": [
+              "i_library"
+            ],
+            "once": "none",
+            "onClick": []
+          },
+          {
+            "id": "el_door",
+            "type": "panel",
+            "name": "扉",
+            "x": 82,
+            "y": 19,
+            "w": 15,
+            "h": 62,
+            "label": "扉から廊下へ戻る",
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_hall",
+                "who": "actor"
+              }
+            ]
+          },
+          {
+            "id": "el_back",
+            "type": "button",
+            "name": "廊下へ戻る",
+            "x": 3,
+            "y": 85,
+            "w": 20,
+            "h": 10,
+            "label": "← 廊下へ戻る",
+            "style": {
+              "bg": "#2e2e33",
+              "fg": "#ffffff",
+              "size": 3.2,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_hall",
+                "who": "actor"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
   "phases": [
     {
       "id": "ph_intro",
@@ -284,15 +659,17 @@
     {
       "id": "ph_search",
       "name": "調査",
-      "kind": "board",
+      "kind": "explore",
       "advance": "ready",
       "timer": 600,
       "next": {
         "type": "next"
       },
-      "discord": {
-        "voice": "main",
-        "mute": "keep"
+      "explore": {
+        "locations": [],
+        "start": "loc_hall",
+        "menu": false,
+        "showOthers": true
       },
       "onEnter": [
         {
@@ -302,194 +679,8 @@
           "char": "all"
         }
       ],
-      "body": "調査ポイントを1つ使うと、その場所の手がかりを1枚手に入れられます。手がかりは**見つけた人だけ**が見られます。",
-      "guide": "1人3ポイント。手がかりは全部で9枚あります。決定的な手がかりは「美術室」の2枚目（乾燥棚の茶封筒）。",
-      "screen": {
-        "background": "as_hall",
-        "elements": [
-          {
-            "id": "el_info",
-            "type": "text",
-            "x": 3,
-            "y": 3,
-            "w": 70,
-            "h": 9,
-            "label": "調査ポイントを1つ使って、気になる場所を調べよう",
-            "style": {
-              "fg": "#ffffff",
-              "size": 3.6,
-              "shadow": true,
-              "align": "left"
-            }
-          },
-          {
-            "id": "el_locker",
-            "type": "button",
-            "name": "ロッカー",
-            "x": 5,
-            "y": 16,
-            "w": 27,
-            "h": 28,
-            "label": "部室のロッカー",
-            "sub": "を調べる",
-            "style": {
-              "bg": "#c2410c",
-              "fg": "#ffffff",
-              "size": 4.6,
-              "radius": 14,
-              "shadow": true
-            },
-            "cost": {
-              "var": "v_point",
-              "amount": 1
-            },
-            "gives": [
-              "i_bookmark",
-              "i_stain"
-            ],
-            "once": "none",
-            "onClick": []
-          },
-          {
-            "id": "el_desk",
-            "type": "button",
-            "name": "部長の机",
-            "x": 36.5,
-            "y": 16,
-            "w": 27,
-            "h": 28,
-            "label": "部長の机",
-            "sub": "を調べる",
-            "style": {
-              "bg": "#a16207",
-              "fg": "#ffffff",
-              "size": 4.6,
-              "radius": 14,
-              "shadow": true
-            },
-            "cost": {
-              "var": "v_point",
-              "amount": 1
-            },
-            "gives": [
-              "i_resign",
-              "i_thermos"
-            ],
-            "once": "none",
-            "onClick": []
-          },
-          {
-            "id": "el_art",
-            "type": "button",
-            "name": "美術室",
-            "x": 68,
-            "y": 16,
-            "w": 27,
-            "h": 28,
-            "label": "美術室",
-            "sub": "を調べる",
-            "style": {
-              "bg": "#15803d",
-              "fg": "#ffffff",
-              "size": 4.6,
-              "radius": 14,
-              "shadow": true
-            },
-            "cost": {
-              "var": "v_point",
-              "amount": 1
-            },
-            "gives": [
-              "i_artlog",
-              "i_rack"
-            ],
-            "once": "none",
-            "onClick": []
-          },
-          {
-            "id": "el_hall",
-            "type": "button",
-            "name": "廊下",
-            "x": 20,
-            "y": 50,
-            "w": 27,
-            "h": 28,
-            "label": "廊下",
-            "sub": "を調べる",
-            "style": {
-              "bg": "#1d4ed8",
-              "fg": "#ffffff",
-              "size": 4.6,
-              "radius": 14,
-              "shadow": true
-            },
-            "cost": {
-              "var": "v_point",
-              "amount": 1
-            },
-            "gives": [
-              "i_tissue",
-              "i_witness"
-            ],
-            "once": "none",
-            "onClick": []
-          },
-          {
-            "id": "el_lib",
-            "type": "button",
-            "name": "図書室",
-            "x": 53,
-            "y": 50,
-            "w": 27,
-            "h": 28,
-            "label": "図書室",
-            "sub": "を調べる",
-            "style": {
-              "bg": "#7e22ce",
-              "fg": "#ffffff",
-              "size": 4.6,
-              "radius": 14,
-              "shadow": true
-            },
-            "cost": {
-              "var": "v_point",
-              "amount": 1
-            },
-            "gives": [
-              "i_library"
-            ],
-            "once": "none",
-            "onClick": []
-          },
-          {
-            "id": "el_ask",
-            "type": "button",
-            "name": "部長に話を聞く",
-            "x": 3,
-            "y": 80,
-            "w": 28,
-            "h": 10,
-            "label": "部長に話を聞く",
-            "sub": "（ポイント不要）",
-            "style": {
-              "bg": "#374151",
-              "fg": "#ffffff",
-              "size": 3.2,
-              "radius": 10,
-              "shadow": true
-            },
-            "once": "perChar",
-            "onClick": [
-              {
-                "do": "show",
-                "to": "actor",
-                "title": "白石部長",
-                "text": "「15時半に職員室に行くとき、原稿は確かにロッカーに入れたの。鍵？　かけてないわよ。部室の誰かが盗むなんて、思わないもの……」"
-              }
-            ]
-          }
-        ]
-      }
+      "body": "廊下から気になる部屋へ移動して調べよう。調査ポイントを1つ使うと手がかりを1枚手に入れられます（見つけた人だけが見られます）。",
+      "guide": "1人3ポイント。手がかりは全部で9枚。Discord連携時は、部屋を移動すると場所ごとのボイスへ自動で移動します。決定的な手がかりは美術室の「乾燥棚」。"
     },
     {
       "id": "ph_talk",
@@ -499,6 +690,11 @@
       "timer": 600,
       "next": {
         "type": "next"
+      },
+      "discord": {
+        "voice": "main",
+        "mute": "keep",
+        "message": "議論の時間です。全員を全体ボイスに集めます。"
       },
       "body": "手に入れた手がかりをもとに、話し合ってください。\n手がかりは、右の「資料」タブから**公開**（全員に見せる）・**見せる**（特定の人だけ）・**渡す**ことができます。\n隠しておくのも自由です。話し合いが終わったら「準備完了」を押しましょう。",
       "guide": "10分。議論が煮詰まったら早めに投票へ進めてもかまいません。"

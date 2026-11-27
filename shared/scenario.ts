@@ -14,6 +14,7 @@ export type Condition =
   | { op: 'vote'; phase: string; option: string }
   | { op: 'clicked'; element: string; char?: string }
   | { op: 'visited'; phase: string }
+  | { op: 'at'; location: string; char?: string } // その場所にいる（char: 'actor' | キャラID）
   | { op: 'and'; conds: Condition[] }
   | { op: 'or'; conds: Condition[] }
   | { op: 'not'; cond: Condition };
@@ -34,6 +35,7 @@ export type Action =
   | { do: 'log'; text: string }
   | { do: 'if'; cond: Condition; then: Action[]; else?: Action[] }
   | { do: 'timer'; op: 'start' | 'stop' | 'add'; seconds?: number }
+  | { do: 'move'; location: string; who?: string } // 場所へ移動（who: 'actor' | 'all' | キャラID）
   | { do: 'discord'; voice?: 'keep' | 'main' | 'private'; mute?: 'keep' | 'all' | 'none'; message?: string };
 
 export type ActionType = Action['do'];
@@ -138,7 +140,26 @@ export interface Screen {
 // フェーズ
 // ---------------------------------------------------------------------
 
-export type PhaseKind = 'script' | 'charSelect' | 'handout' | 'board' | 'vote' | 'free';
+export type PhaseKind = 'script' | 'charSelect' | 'handout' | 'board' | 'explore' | 'vote' | 'free';
+
+/** 場所（ADVの部屋）。探索フェーズで自由に行き来でき、Discordでは場所ごとのボイスチャンネルに自動で移動する */
+export interface Location {
+  id: string;
+  name: string;
+  description?: string; // 入った時に表示する説明
+  screen: Screen; // 背景とボタンなど
+  voice?: boolean; // Discordのボイスチャンネルを作る（既定 true）
+  hidden?: boolean; // 移動メニューに出さない（ボタンの「場所へ移動」でだけ行ける）
+  showIf?: Condition | null; // 移動できる条件
+  onEnter?: Action[]; // 入った時の処理
+}
+
+export interface ExploreConfig {
+  locations: string[]; // 行ける場所（空 = すべて）
+  start?: string; // このフェーズが始まった時に全員がいる場所（空 = そのまま）
+  menu: boolean; // 移動メニューを出す
+  showOthers: boolean; // 誰がどこにいるかを見せる
+}
 export type AdvanceMode = 'gm' | 'ready' | 'timer' | 'auto';
 
 export interface Branch {
@@ -183,6 +204,7 @@ export interface Phase {
   isEnding?: boolean;
   endingName?: string;
   screen?: Screen;
+  explore?: ExploreConfig;
   vote?: VoteConfig;
   next: Next;
   onEnter?: Action[];
@@ -222,6 +244,7 @@ export interface Scenario {
   items: Item[];
   variables: Variable[];
   phases: Phase[];
+  locations?: Location[];
 }
 
 // =====================================================================
@@ -232,18 +255,21 @@ export const PHASE_KIND_LABEL: Record<PhaseKind, string> = {
   script: '読み合わせ（ADV）',
   charSelect: 'キャラ選択',
   handout: 'HO読み込み',
-  board: '自由盤面（探索）',
+  board: '自由盤面（調査）',
+  explore: '探索（場所を移動）',
   vote: '投票',
   free: '自由（議論・待機）',
 };
 
-export const PHASE_KIND_ICON: Record<PhaseKind, string> = {
-  script: '📖',
-  charSelect: '🎭',
-  handout: '📜',
-  board: '🔍',
-  vote: '🗳️',
-  free: '💬',
+/** 一覧で種類を見分けるための短い文字タグ */
+export const PHASE_KIND_TAG: Record<PhaseKind, string> = {
+  script: '台本',
+  charSelect: '配役',
+  handout: 'HO',
+  board: '調査',
+  explore: '探索',
+  vote: '投票',
+  free: '自由',
 };
 
 export const ADVANCE_LABEL: Record<AdvanceMode, string> = {
@@ -367,6 +393,8 @@ export function createPhase(kind: PhaseKind, name?: string): Phase {
       };
     case 'free':
       return { ...base, advance: 'ready', timer: 600, body: '自由に話し合ってください。' };
+    case 'explore':
+      return { ...base, advance: 'ready', timer: 900, body: '行きたい場所を選んで移動しましょう。同じ場所にいる人とだけ話せます。', explore: { locations: [], menu: false, showOthers: true } };
   }
 }
 
@@ -374,7 +402,7 @@ export function createElement(type: ElementType, x = 40, y = 40): ScreenElement 
   const el: ScreenElement = { id: newId('el'), type, x, y, w: 20, h: 12 };
   switch (type) {
     case 'button':
-      return { ...el, label: 'ボタン', sub: '', style: { bg: '#3b5bdb', fg: '#ffffff', size: 3.6, radius: 10, shadow: true }, once: 'none', onClick: [] };
+      return { ...el, label: 'ボタン', sub: '', style: { bg: '#2f2f33', fg: '#ffffff', size: 3.6, radius: 2, shadow: true }, once: 'none', onClick: [] };
     case 'image':
       return { ...el, w: 24, h: 24 };
     case 'text':
@@ -386,8 +414,12 @@ export function createElement(type: ElementType, x = 40, y = 40): ScreenElement 
     case 'character':
       return { ...el, w: 18, h: 48 };
     case 'input':
-      return { ...el, w: 30, h: 10, label: '答えを入力', answers: [], once: 'global', onClick: [], onWrong: [], style: { bg: '#1f2937', fg: '#ffffff', size: 3.2, radius: 8 } };
+      return { ...el, w: 30, h: 10, label: '答えを入力', answers: [], once: 'global', onClick: [], onWrong: [], style: { bg: '#222224', fg: '#ffffff', size: 3.2, radius: 2 } };
   }
+}
+
+export function createLocation(name = '新しい場所'): Location {
+  return { id: newId('loc'), name, screen: { elements: [] }, voice: true };
 }
 
 export type ScenarioTemplate = 'murder' | 'adv' | 'blank';
@@ -404,6 +436,7 @@ export function createScenario(id: string, title: string, template: ScenarioTemp
     items: [],
     variables: [],
     phases: [],
+    locations: [],
   };
   if (template === 'blank') {
     sc.phases = [createPhase('script', 'はじまり')];
@@ -464,4 +497,12 @@ export interface ScenarioSummary {
   cover?: string; // 署名付きURL
   updatedAt?: number;
   phaseCount: number;
+}
+
+/** シナリオ一覧の1件（ログインしている人から見た情報） */
+export interface ScenarioListItem extends ScenarioSummary {
+  visibility: 'private' | 'public';
+  mine: boolean;
+  canEdit: boolean;
+  ownerName?: string;
 }

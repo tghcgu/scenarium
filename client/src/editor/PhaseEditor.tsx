@@ -1,7 +1,7 @@
 // フェーズの編集
 import { useState } from 'react';
-import type { AdvanceMode, Phase, PhaseKind, VoteOption } from '../../../shared/scenario';
-import { ADVANCE_LABEL, formatSeconds, newId, PHASE_KIND_ICON, PHASE_KIND_LABEL } from '../../../shared/scenario';
+import type { AdvanceMode, ExploreConfig, Phase, PhaseKind, VoteOption } from '../../../shared/scenario';
+import { ADVANCE_LABEL, formatSeconds, newId, PHASE_KIND_LABEL, PHASE_KIND_TAG } from '../../../shared/scenario';
 import { parseDuration } from '../../../shared/script';
 import { cx } from '../lib/util';
 import { RichText } from '../ui/RichText';
@@ -11,7 +11,7 @@ import { AssetSelect, Field, Select, TextArea, TextInput, Toggle } from './field
 import { ScreenEditor } from './ScreenEditor';
 import { ScriptEditor } from './ScriptEditor';
 
-type Tab = 'content' | 'screen' | 'vote' | 'next' | 'actions' | 'discord' | 'guide';
+type Tab = 'content' | 'screen' | 'explore' | 'vote' | 'next' | 'actions' | 'discord' | 'guide';
 
 function TimerInput({ value, onChange }: { value?: number; onChange: (v: number | undefined) => void }) {
   const [text, setText] = useState(value ? formatSeconds(value) : '');
@@ -33,6 +33,61 @@ function TimerInput({ value, onChange }: { value?: number; onChange: (v: number 
   );
 }
 
+function ExploreSettings({ phase, upd }: { phase: Phase; upd: (fn: (p: Phase) => void, key?: string) => void }) {
+  const ed = useEd();
+  const locs = ed.sc.locations ?? [];
+  const ex: ExploreConfig = phase.explore ?? { locations: [], menu: false, showOthers: true };
+  const set = (fn: (e: ExploreConfig) => void) =>
+    upd((p) => {
+      p.explore ??= { locations: [], menu: false, showOthers: true };
+      fn(p.explore);
+    });
+  return (
+    <div style={{ maxWidth: 720 }}>
+      <div className="ed-lead">
+        このフェーズでは、プレイヤーが場所（部屋）を行き来できます。場所の画面にあるボタンや透明パネルに「場所へ移動」を付けると、押した人の画面が切り替わり、Discordのボイスチャンネルも自動で移動します。
+      </div>
+      {!locs.length && (
+        <div className="notice notice-warn mb">
+          場所がまだありません。{' '}
+          <button className="btn btn-sm" onClick={() => ed.select('locs')}>
+            場所を作る
+          </button>
+        </div>
+      )}
+      <Field label="行ける場所（何もチェックしなければ、すべての場所）">
+        <div className="row">
+          {locs.map((l) => (
+            <label key={l.id} className="check small">
+              <input
+                type="checkbox"
+                checked={ex.locations.includes(l.id)}
+                onChange={(e) => set((x) => (x.locations = e.target.checked ? [...x.locations, l.id] : x.locations.filter((id) => id !== l.id)))}
+              />
+              {l.name}
+            </label>
+          ))}
+        </div>
+      </Field>
+      <Field label="始まった時に全員がいる場所">
+        <Select
+          value={ex.start ?? ''}
+          onChange={(v) => set((x) => (x.start = v || undefined))}
+          options={[['', '（前のまま。初めてなら最初の場所）'], ...locs.map((l) => [l.id, l.name] as [string, string])]}
+        />
+      </Field>
+      <Toggle checked={ex.menu} onChange={(v) => set((x) => (x.menu = v))} label="移動メニューも出す（画面のボタンだけで移動させるならオフのまま）" />
+      <br />
+      <Toggle checked={ex.showOthers} onChange={(v) => set((x) => (x.showOthers = v))} label="誰がどの場所にいるかを見せる" />
+      <div className="mt">
+        <button className="btn btn-sm" onClick={() => ed.select('locs')}>
+          場所と、その画面（ボタンの配置）を編集する →
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function BodyEditor({ phase, upd }: { phase: Phase; upd: (fn: (p: Phase) => void, key?: string) => void }) {
   const ed = useEd();
   const [preview, setPreview] = useState(false);
@@ -40,6 +95,7 @@ function BodyEditor({ phase, upd }: { phase: Phase; upd: (fn: (p: Phase) => void
     charSelect: 'キャラクター選択の画面に表示される説明',
     handout: 'HO読み込み画面の上に表示される説明（HOの本文はキャラクター設定で書きます）',
     board: '盤面の下に小さく表示される説明',
+    explore: '探索の始めに画面の下に小さく表示される説明',
     vote: '（投票フェーズでは使いません）',
     free: '議論・待機の画面に表示される文章（ルール説明など）',
   };
@@ -71,11 +127,13 @@ export function PhaseEditor({ phaseId }: { phaseId: string }) {
   const upd = (fn: (p: Phase) => void, key?: string) => ed.update((d) => fn(d.phases[idx]), key ? { coalesce: `phase.${phase.id}.${key}` } : undefined);
 
   const tabs: [Tab, string][] = [
-    ['content', phase.kind === 'script' ? '📖 台本' : '📝 本文'],
-    ['screen', `🖼 画面${phase.screen?.elements.length ? `（${phase.screen.elements.length}）` : ''}`],
+    ['content', phase.kind === 'script' ? '台本' : '本文'],
+    phase.kind === 'explore'
+      ? ['explore', '場所']
+      : ['screen', `画面${phase.screen?.elements.length ? `（${phase.screen.elements.length}）` : ''}`],
   ];
-  if (phase.kind === 'vote') tabs.push(['vote', '🗳️ 投票']);
-  tabs.push(['next', '➡ 次へ・分岐'], ['actions', '⚙ 処理'], ['discord', '🎧 Discord'], ['guide', '🧭 進行ガイド']);
+  if (phase.kind === 'vote') tabs.push(['vote', '投票']);
+  tabs.push(['next', '次へ・分岐'], ['actions', '処理'], ['discord', 'Discord'], ['guide', '進行ガイド']);
 
   const voteOpts = phase.vote?.options;
 
@@ -83,7 +141,7 @@ export function PhaseEditor({ phaseId }: { phaseId: string }) {
     <div className={cx('ed-page', (tab === 'screen' || tab === 'content') && 'ed-page-wide')}>
       <div className="phase-head">
         <span className="ed-h1" style={{ margin: 0 }}>
-          {PHASE_KIND_ICON[phase.kind]} {idx + 1}.
+          <span className="kind-tag kind-tag-lg">{PHASE_KIND_TAG[phase.kind]}</span> {idx + 1}.
         </span>
         <input className="input" style={{ maxWidth: 320, fontWeight: 800, fontSize: 16 }} value={phase.name} onChange={(e) => upd((p) => (p.name = e.target.value), 'name')} />
         <span className="spacer" />
@@ -103,7 +161,7 @@ export function PhaseEditor({ phaseId }: { phaseId: string }) {
                 if (kind === 'board') p.screen ??= { elements: [] };
               })
             }
-            options={(Object.keys(PHASE_KIND_LABEL) as PhaseKind[]).map((k) => [k, `${PHASE_KIND_ICON[k]} ${PHASE_KIND_LABEL[k]}`])}
+            options={(Object.keys(PHASE_KIND_LABEL) as PhaseKind[]).map((k) => [k, PHASE_KIND_LABEL[k]])}
           />
         </Field>
         <Field label="進め方" help={phase.advance === 'gm' ? 'GMレスの卓では「全員の準備完了」になります' : undefined}>
@@ -163,7 +221,14 @@ export function PhaseEditor({ phaseId }: { phaseId: string }) {
       </div>
 
       {tab === 'content' && (phase.kind === 'script' ? <ScriptEditor phase={phase} phaseIndex={idx} /> : <BodyEditor phase={phase} upd={upd} />)}
-      {tab === 'screen' && <ScreenEditor phase={phase} phaseIndex={idx} />}
+      {tab === 'screen' && (
+        <ScreenEditor
+          screen={phase.screen}
+          mutate={(d) => (d.phases[idx].screen ??= { elements: [] })}
+          note={phase.kind !== 'board' ? 'ここに置いた要素は、テキストウィンドウや窓の後ろ（背景の上）に表示されます。' : undefined}
+        />
+      )}
+      {tab === 'explore' && <ExploreSettings phase={phase} upd={upd} />}
       {tab === 'vote' && phase.vote && (
         <div style={{ maxWidth: 640 }}>
           <Field label="質問">

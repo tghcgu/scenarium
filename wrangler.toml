@@ -1,0 +1,16 @@
+# Cloudflare Pages の設定（npm run deploy / npm run start で使われます）
+name = "nazotaku"
+pages_build_output_dir = "dist/client"
+compatibility_date = "2026-11-20"
+
+# シナリオ・部屋の保存先
+[[d1_databases]]
+binding = "DB"
+database_name = "nazotaku-db"
+database_id = "93575df4-ed92-40ec-8698-01c0a79f95ff"
+migrations_dir = "migrations"
+
+# 画像・音声の保存先
+[[kv_namespaces]]
+binding = "MEDIA_KV"
+id = "b362ba1c2b81484280f6b133dec20f53"

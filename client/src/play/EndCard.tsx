@@ -144,7 +144,7 @@ export function EndCard({ view }: { view: PlayView }) {
       ctx.fillStyle = 'rgba(255,255,255,0.45)';
       ctx.font = `700 16px ${FONT}`;
       ctx.textAlign = 'right';
-      ctx.fillText('🔎 謎卓', W - 48, 64);
+      ctx.fillText('謎卓', W - 48, 64);
       ctx.textAlign = 'left';
       if (!cancelled) {
         canvasRef.current = canvas;
