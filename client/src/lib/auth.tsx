@@ -1,8 +1,6 @@
 // Discordでログインしていなければ、ログイン画面を出す
 import { createContext, type ReactNode, useContext, useEffect, useState } from 'react';
 import { api, loginUrl, type Me, type MeUser } from './api';
-import { copyText } from './util';
-import { toast } from '../ui/Toasts';
 
 const AuthContext = createContext<Me | null>(null);
 
@@ -13,29 +11,17 @@ export function useMe(): Me & { user: MeUser } {
 }
 
 function SetupGuide({ me }: { me: Me }) {
-  const d = me.discord;
-  const copy = async (t: string) => (await copyText(t)) && toast('コピーしました', 'success');
   return (
     <div className="notice notice-warn mt" style={{ textAlign: 'left' }}>
-      <b>管理者の方へ：Discordアプリの設定がまだです</b>
-      <ol className="steps mt" style={{ color: 'inherit' }}>
-        <li>
-          <a href="https://discord.com/developers/applications" target="_blank" rel="noreferrer">
-            Discord Developer Portal
-          </a>{' '}
-          でアプリを作る
-        </li>
-        <li>
-          「OAuth2」→「Redirects」に次のURLを追加：
-          <br />
-          <code>{d.redirectUrl}</code>{' '}
-          <button className="btn btn-sm" onClick={() => copy(d.redirectUrl)}>
-            コピー
-          </button>
-        </li>
-        <li>アプリの値（Client ID・Client Secret・Public Key・Bot Token）を、READMEの手順で Cloudflare に登録する</li>
-      </ol>
-      {!d.appSecretReady && <div className="small">※ APP_SECRET も未設定です。</div>}
+      <b>まだDiscordとつながっていません</b>
+      <div className="mt-sm">
+        管理者の方は、設定用のリンクを開いてください（パソコンで <code>npm run setup</code> を実行すると開きます）。
+      </div>
+      {me.devLogin && (
+        <a className="btn btn-sm mt-sm" href="/setup">
+          設定画面を開く（このPCだけ）
+        </a>
+      )}
     </div>
   );
 }

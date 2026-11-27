@@ -53,6 +53,7 @@ export interface Me {
     redirectUrl: string;
     interactionsUrl: string;
     inviteUrl: string | null;
+    appName: string | null;
   };
 }
 

@@ -1,4 +1,5 @@
 // Discordアカウントでのログイン（OAuth2）とセッション
+import { apiBase, inviteUrlFor } from './config';
 import type { Ctx, Env } from './env';
 import { b64url, b64urlDecode, enc, hmac, HttpError, isLocalhost, json, parseCookies, randomHex, safeEqual, secretOf, serializeCookie, textOf } from './util';
 
@@ -63,18 +64,23 @@ export function discordBotReady(env: Env) {
   return !!(env.DISCORD_CLIENT_ID && env.DISCORD_TOKEN && env.DISCORD_PUBLIC_KEY);
 }
 
-function devLoginAllowed(ctx: Ctx) {
+export function devLoginAllowed(ctx: Ctx) {
   return ctx.env.DEV_LOGIN === '1' && isLocalhost(ctx.request);
 }
 
 // ---------------------------------------------------------------- 管理者
 let ownerCache: { ids: string[]; at: number } | null = null;
 
+/** Discordアプリを設定し直した時に呼ぶ（持ち主＝管理者を取り直す） */
+export function resetOwnerCache() {
+  ownerCache = null;
+}
+
 export async function adminIds(env: Env): Promise<Set<string>> {
   const ids = new Set((env.ADMIN_DISCORD_IDS ?? '').split(/[,\s]+/).filter(Boolean));
   if (env.DISCORD_TOKEN && (!ownerCache || Date.now() - ownerCache.at > 10 * 60_000)) {
     try {
-      const res = await fetch('https://discord.com/api/v10/oauth2/applications/@me', { headers: { Authorization: `Bot ${env.DISCORD_TOKEN}` } });
+      const res = await fetch(`${apiBase(env)}/oauth2/applications/@me`, { headers: { Authorization: `Bot ${env.DISCORD_TOKEN}` } });
       if (res.ok) {
         const app = (await res.json()) as { owner?: { id: string }; team?: { members?: { user: { id: string } }[] } };
         const list = [app.owner?.id, ...(app.team?.members ?? []).map((m) => m.user.id)].filter((x): x is string => !!x);
@@ -101,7 +107,7 @@ function safeReturn(path: string | null) {
 
 export async function handleLogin(ctx: Ctx): Promise<Response> {
   const url = new URL(ctx.request.url);
-  if (!discordLoginReady(ctx.env)) throw new HttpError(503, 'Discordログインが未設定です（管理者向け：DISCORD_CLIENT_ID と DISCORD_CLIENT_SECRET を設定してください）');
+  if (!discordLoginReady(ctx.env)) throw new HttpError(503, 'Discordログインがまだ設定されていません（管理者向け：設定用のリンクから設定してください）');
   const state = randomHex(16);
   const ret = safeReturn(url.searchParams.get('return'));
   const redirect = `${url.origin}/api/auth/callback`;
@@ -129,7 +135,7 @@ export async function handleCallback(ctx: Ctx): Promise<Response> {
   const [savedState, ret] = saved.split('|');
   if (url.searchParams.get('error')) return redirectHome(ctx, '/?login=cancelled');
   if (!code || !state || !savedState || !safeEqual(state, savedState)) throw new HttpError(400, 'ログインの確認に失敗しました。もう一度お試しください');
-  const tokenRes = await fetch('https://discord.com/api/oauth2/token', {
+  const tokenRes = await fetch(`${apiBase(ctx.env)}/oauth2/token`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
@@ -142,7 +148,7 @@ export async function handleCallback(ctx: Ctx): Promise<Response> {
   });
   if (!tokenRes.ok) throw new HttpError(400, 'Discordとの連携に失敗しました（リダイレクトURLの登録を確認してください）');
   const token = (await tokenRes.json()) as { access_token: string };
-  const meRes = await fetch('https://discord.com/api/v10/users/@me', { headers: { Authorization: `Bearer ${token.access_token}` } });
+  const meRes = await fetch(`${apiBase(ctx.env)}/users/@me`, { headers: { Authorization: `Bearer ${token.access_token}` } });
   if (!meRes.ok) throw new HttpError(400, 'Discordのユーザー情報を取得できませんでした');
   const me = (await meRes.json()) as { id: string; username: string; global_name?: string | null; avatar?: string | null };
   const user: User = { id: me.id, name: me.global_name || me.username, avatar: avatarUrl(me.id, me.avatar) };
@@ -189,9 +195,8 @@ export async function handleMe(ctx: Ctx): Promise<Response> {
       clientId: env.DISCORD_CLIENT_ID ?? null,
       redirectUrl: `${origin}/api/auth/callback`,
       interactionsUrl: `${origin}/api/discord/interactions`,
-      inviteUrl: env.DISCORD_CLIENT_ID
-        ? `https://discord.com/oauth2/authorize?client_id=${env.DISCORD_CLIENT_ID}&scope=bot+applications.commands&permissions=292670480`
-        : null,
+      inviteUrl: env.DISCORD_CLIENT_ID ? inviteUrlFor(env.DISCORD_CLIENT_ID) : null,
+      appName: env.DISCORD_APP_NAME ?? null,
     },
   });
 }

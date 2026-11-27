@@ -2736,3 +2736,26 @@ details.doc-box[open] > summary {
   font-size: 34px;
   margin: 0 auto 6px;
 }
+.mt-sm {
+  margin-top: 6px;
+}
+/* ----------------------------------------------------------------- 最初の設定 */
+.setup-step {
+  display: flex;
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+}
+.setup-num {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--accent);
+  border-radius: var(--r);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 13px;
+}

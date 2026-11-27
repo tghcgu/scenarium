@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import type { ScenarioListItem, ScenarioTemplate } from '../../../shared/scenario';
 import { api, logout } from '../lib/api';
 import { useMe } from '../lib/auth';
-import { copyText } from '../lib/util';
 import { Modal } from '../ui/Modal';
 import { toast } from '../ui/Toasts';
 
@@ -247,14 +246,13 @@ export function Home() {
 function DiscordCard() {
   const me = useMe();
   const d = me.discord;
-  const copy = async (t: string) => (await copyText(t)) && toast('コピーしました', 'success');
   return (
     <div className="card side-card">
       <div className="section-title">Discord連携</div>
       {d.botReady ? (
         <>
           <div className="row mb">
-            <span className="dot dot-on" /> Botは使えます
+            <span className="dot dot-on" /> {d.appName ? `「${d.appName}」とつながっています` : 'Botは使えます'}
           </div>
           <div className="small muted mb">部屋に入ってGMパネルの「Discord」から、サーバーと連携できます。Discordで <code>/game new</code> を使うこともできます。</div>
           {d.inviteUrl && (
@@ -267,38 +265,9 @@ function DiscordCard() {
         <div className="small muted">Botはまだ設定されていません（ログインだけ使えます）。</div>
       )}
       {me.admin && (
-        <div className="mt">
-          <div className="field-label mb">管理者向け</div>
-          <div className="small muted">Developer Portal の「Interactions Endpoint URL」に貼るURL：</div>
-          <div className="row row-nowrap mb">
-            <code className="ellipsis grow">{d.interactionsUrl}</code>
-            <button className="btn btn-sm" onClick={() => copy(d.interactionsUrl)}>
-              コピー
-            </button>
-          </div>
-          <div className="small muted">「OAuth2 → Redirects」に登録するURL：</div>
-          <div className="row row-nowrap mb">
-            <code className="ellipsis grow">{d.redirectUrl}</code>
-            <button className="btn btn-sm" onClick={() => copy(d.redirectUrl)}>
-              コピー
-            </button>
-          </div>
-          {d.botReady && (
-            <button
-              className="btn btn-sm btn-block"
-              onClick={async () => {
-                try {
-                  await api('POST', '/api/discord/register');
-                  toast('Discordのコマンド（/game）を登録しました', 'success');
-                } catch (e) {
-                  toast((e as Error).message, 'error');
-                }
-              }}
-            >
-              Discordのコマンドを登録する
-            </button>
-          )}
-        </div>
+        <a className="btn btn-sm btn-block btn-ghost mt-sm" href="/setup">
+          Discordの設定（管理者）
+        </a>
       )}
     </div>
   );

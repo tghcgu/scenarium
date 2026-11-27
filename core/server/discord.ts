@@ -2,9 +2,9 @@
 import { formatSeconds } from '../../shared/scenario';
 import type { DiscordEvent, Member, Room } from '../engine/room';
 import { GameError } from '../engine/room';
+import { apiBase } from './config';
 import type { Env } from './env';
 
-const API = 'https://discord.com/api/v10';
 const UA = 'DiscordBot (nazotaku, 0.2)';
 
 export class DiscordApiError extends Error {
@@ -24,7 +24,7 @@ export async function dapi<T = any>(env: Env, method: string, path: string, body
     const headers: Record<string, string> = { Authorization: `Bot ${env.DISCORD_TOKEN}`, 'User-Agent': UA };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (reason) headers['X-Audit-Log-Reason'] = encodeURIComponent(reason);
-    const res = await fetch(API + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await fetch(apiBase(env) + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
     if (res.status === 429 && attempt === 0) {
       const j = (await res.json().catch(() => ({}))) as { retry_after?: number };
       await new Promise((r) => setTimeout(r, Math.min(5000, (j.retry_after ?? 1) * 1000)));

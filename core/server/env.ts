@@ -13,6 +13,11 @@ export interface Env {
   ADMIN_DISCORD_IDS?: string;
   /** ローカル開発用の仮ログイン（.dev.vars でだけ 1 にする） */
   DEV_LOGIN?: string;
+  /** テスト用：Discord API の場所を差し替える（DEV_LOGIN=1 の時だけ有効） */
+  DISCORD_API_BASE?: string;
+  /** 以下はサーバーが内部で埋める値（Cloudflareには設定しない） */
+  DISCORD_SOURCE?: 'env' | 'setup';
+  DISCORD_APP_NAME?: string;
 }
 
 export interface Ctx {

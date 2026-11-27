@@ -3,11 +3,13 @@ import type { ScenarioTemplate } from '../../shared/scenario';
 import { GameError } from '../engine/room';
 import { validateScenario } from '../schema';
 import { discordBotReady, handleCallback, handleDevLogin, handleLogin, handleLogout, handleMe, isAdmin, requireUser } from './auth';
+import { withDiscordConfig } from './config';
 import * as bot from './discord';
 import type { Ctx } from './env';
 import { handleInteraction } from './interactions';
 import * as R from './rooms';
 import * as S from './scenarios';
+import { setupSave, setupStatus } from './setup';
 import { errorResponse, HttpError, json, readJson } from './util';
 
 type Handler = (ctx: Ctx, p: Record<string, string>) => Promise<Response>;
@@ -31,6 +33,10 @@ route('GET', '/api/auth/login', (ctx) => handleLogin(ctx));
 route('GET', '/api/auth/callback', (ctx) => handleCallback(ctx));
 route('POST', '/api/auth/logout', (ctx) => handleLogout(ctx));
 route('GET', '/api/auth/dev-login', (ctx) => handleDevLogin(ctx));
+
+// ---------------------------------------------------------------- 最初の設定（Discordアプリ）
+route('GET', '/api/setup', async (ctx) => setupStatus({ ...ctx, env: await withDiscordConfig(ctx.env, true) }));
+route('POST', '/api/setup', async (ctx) => setupSave({ ...ctx, env: await withDiscordConfig(ctx.env, true) }));
 
 // ---------------------------------------------------------------- シナリオ
 route('GET', '/api/scenarios', async (ctx) => {
@@ -227,6 +233,8 @@ route('GET', '/api/discord/guilds/:id/channels', async (ctx, p) => {
 
 export async function handleApi(ctx: Ctx): Promise<Response> {
   const url = new URL(ctx.request.url);
+  // Discordの値（環境変数か、セットアップ画面で保存した値）を env に埋める
+  ctx = { ...ctx, env: await withDiscordConfig(ctx.env) };
   for (const r of routes) {
     if (r.method !== ctx.request.method) continue;
     const m = r.re.exec(url.pathname);

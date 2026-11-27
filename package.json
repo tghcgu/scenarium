@@ -14,8 +14,8 @@
     "start": "vite build && npm run db:local && wrangler pages dev dist/client --port 8788",
     "dev": "vite build && npm run db:local && concurrently -k -n pages,vite -c blue,magenta \"wrangler pages dev dist/client --port 8788\" \"vite\"",
     "deploy": "vite build && wrangler d1 migrations apply nazotaku-db --remote && wrangler pages deploy dist/client --project-name nazotaku --branch main --commit-dirty=true",
-    "secrets": "node scripts/push-secrets.mjs",
-    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.functions.json"
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.functions.json",
+    "setup": "node scripts/setup.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

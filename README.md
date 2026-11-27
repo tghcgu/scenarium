@@ -42,23 +42,16 @@
 
 ---
 
-## はじめに一度だけ：Discordアプリの設定
+## はじめに一度だけ：Discordとつなぐ
 
-ログインとBotには、自分のDiscordアプリが必要です（無料）。
+1. 設定用のリンクを開く（パソコンで `npm run setup` を実行すると開きます。24時間・1回だけ使えます）
+2. 画面の通りにDiscordでアプリを作り、**Botのトークン**と**Client Secret**の2つをコピーして貼る
+3. 「Botをサーバーに入れる」を押して、遊ぶサーバーを選ぶ
 
-1. [Discord Developer Portal](https://discord.com/developers/applications) で **New Application**（名前は自由）
-2. **OAuth2 → Redirects** に `https://nazotaku.pages.dev/api/auth/callback` を追加
-3. このフォルダの `.env.example` を `.env` という名前でコピーし、値を書く
-   - `DISCORD_CLIENT_ID`：General Information の APPLICATION ID
-   - `DISCORD_PUBLIC_KEY`：General Information の PUBLIC KEY
-   - `DISCORD_CLIENT_SECRET`：OAuth2 の Client Secret（Reset Secret で表示）
-   - `DISCORD_TOKEN`：Bot の Token（Reset Token で表示）
-   - `ADMIN_DISCORD_IDS`：管理者のDiscordユーザーID（任意。空ならDiscordアプリの持ち主が管理者）
-4. `npm run secrets` を実行（Cloudflare Pages に登録して、再デプロイします）
-5. **General Information → Interactions Endpoint URL** に `https://nazotaku.pages.dev/api/discord/interactions` を入れて保存（4のあとでないと保存できません）
-6. サイトに管理者としてログインし、トップの「Discord連携」から **Botをサーバーに招待する** と **Discordのコマンドを登録する** を押す
+これだけです。アプリIDなどの残りの値、ログインの戻り先、Botのボタン・コマンドの登録は自動で行います（ログインの戻り先を自動で登録できなかった時だけ、画面に「あと1つだけ」と手順が出ます）。
 
-`.env` は GitHub に上がりません。Privileged Gateway Intents は不要です。必要な権限（チャンネルの管理・ロールの管理・メンバーを移動・メンバーをミュート など）は招待URLに含まれています。
+- アプリを作った人（Discordアプリの持ち主）が、このサイトの管理者になります。設定のやり直しは、管理者でログインしてトップの「Discordの設定」から。
+- 貼った値は、サーバーの秘密の値（APP_SECRET）で暗号化して保存します。
 
 ### Discordでの操作
 
@@ -106,6 +99,7 @@ npm start                        # http://127.0.0.1:8788
 - `npm run dev` … 画面の変更がすぐ反映されるモード（http://localhost:5173 を開く）
 - `npm run typecheck` … 型チェック
 - `npm run gen:samples` … `samples/` を変えたら実行（サーバーに同梱するファイルを作り直します）
+- 自分のPCでもDiscordとつなぐなら、ログイン画面の「設定画面を開く（このPCだけ）」から（本物のDiscordからは自分のPCに届かないので、Botのボタン・コマンドは本番でだけ使えます）
 
 ### デプロイ
 
@@ -126,7 +120,7 @@ core/server/ API・ログイン・D1/KV・Discord Bot（HTTP Interactions）
 shared/      画面とサーバーの両方で使う型・台本の記法の解析
 migrations/  D1（データベース）の定義
 samples/     サンプルシナリオ（npm run gen:samples で core/server/samples.gen.ts に同梱）
-scripts/     サンプルの同梱・秘密の値の登録
+scripts/     サンプルの同梱・設定用のリンク（npm run setup）
 docs/        シナリオ作成ガイド・今後の予定
 ```
 

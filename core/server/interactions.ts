@@ -2,6 +2,7 @@
 import { GameError } from '../engine/room';
 import { avatarUrl, discordBotReady, isAdmin, type User } from './auth';
 import * as bot from './discord';
+import { apiBase, withDiscordConfig } from './config';
 import type { Ctx, Env } from './env';
 import { createRoom, discordJoin, findRoomByChannel, originOf, withRoom } from './rooms';
 import { canEdit, canPlay, ensureSamples, getRow, parseScenario } from './scenarios';
@@ -64,8 +65,8 @@ function reply(content: string, components?: unknown[]) {
   return json({ type: 4, data: { content, flags: EPHEMERAL, components, allowed_mentions: { parse: [] } } });
 }
 
-async function editOriginal(i: Interaction, content: string, components?: unknown[]) {
-  await fetch(`https://discord.com/api/v10/webhooks/${i.application_id}/${i.token}/messages/@original`, {
+async function editOriginal(env: Env, i: Interaction, content: string, components?: unknown[]) {
+  await fetch(`${apiBase(env)}/webhooks/${i.application_id}/${i.token}/messages/@original`, {
     method: 'PATCH',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ content, components, allowed_mentions: { parse: [] } }),
@@ -79,10 +80,15 @@ function errMessage(e: unknown) {
 }
 
 export async function handleInteraction(ctx: Ctx): Promise<Response> {
-  const env = ctx.env;
-  if (!discordBotReady(env)) return new Response('bot not configured', { status: 503 });
+  let env = ctx.env;
   const body = await ctx.request.text();
-  if (!(await verify(env, ctx.request, body))) return new Response('invalid request signature', { status: 401 });
+  // 設定した直後は、別の場所で動くサーバーがまだ古い設定を覚えていることがあるので、合わなければ読み直す
+  if (!discordBotReady(env) || !(await verify(env, ctx.request, body))) {
+    env = await withDiscordConfig(ctx.env, true);
+    ctx = { ...ctx, env };
+    if (!discordBotReady(env)) return new Response('bot not configured', { status: 503 });
+    if (!(await verify(env, ctx.request, body))) return new Response('invalid request signature', { status: 401 });
+  }
   const i = JSON.parse(body) as Interaction;
   if (i.type === 1) return json({ type: 1 });
   const user = userOf(i);
@@ -170,12 +176,13 @@ export async function handleInteraction(ctx: Ctx): Promise<Response> {
             { awaitDiscord: true },
           );
           await editOriginal(
+            env,
             i,
             [`卓を作りました！（部屋コード **${code}**）`, 'このリンクを開いてDiscordでログインすると、進行役として入れます。', ...notes].join('\n'),
             linkRow(`${origin}/r/${code}`),
           );
         } catch (e) {
-          await editOriginal(i, `⚠ ${errMessage(e)}`);
+          await editOriginal(env, i, `⚠ ${errMessage(e)}`);
         }
       })(),
     );
@@ -233,9 +240,9 @@ export async function handleInteraction(ctx: Ctx): Promise<Response> {
           },
           { awaitDiscord: true },
         );
-        await editOriginal(i, String(r.result ?? 'OK'));
+        await editOriginal(env, i, String(r.result ?? 'OK'));
       } catch (e) {
-        await editOriginal(i, `⚠ ${errMessage(e)}`);
+        await editOriginal(env, i, `⚠ ${errMessage(e)}`);
       }
     })(),
   );
