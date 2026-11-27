@@ -243,7 +243,7 @@ export function GmPanel({ view, act, inviteUrl }: { view: PlayView; act: Act; in
 
   return (
     <div>
-      <Block title={gm ? '進行（GM）' : '進行役'}>
+      <Block title={gm ? '進行（GM）' : '進行'}>
         {view.room.status === 'lobby' ? (
           <button className="btn btn-primary btn-block" onClick={() => void act({ t: 'gm.start' })}>
             ▶ ゲームを始める

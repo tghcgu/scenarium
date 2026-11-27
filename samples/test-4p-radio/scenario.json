@@ -1,0 +1,658 @@
+{
+  "format": "nazotaku/1",
+  "id": "test-4p-radio",
+  "updatedAt": 1795777645375,
+  "meta": {
+    "title": "【テスト】深夜ラジオの放送事故",
+    "shortTitle": "深夜ラジオ",
+    "hashtag": "#謎卓テスト",
+    "description": "動作確認用の短いミステリー。深夜の生放送中、流すはずのCMの音源が、知らない曲にすり替えられた。犯人は、スタジオにいた4人の中にいる。\n（4人用・約25分・GMなしでも遊べるテスト用シナリオ）",
+    "author": "謎卓テスト",
+    "playersMin": 4,
+    "playersMax": 4,
+    "durationMin": 25,
+    "gmMode": "both",
+    "cover": "as_title"
+  },
+  "look": {
+    "titleBg": "as_title",
+    "accent": "#4dabf7",
+    "font": "gothic",
+    "textWindow": "dark"
+  },
+  "assets": [
+    {
+      "id": "as_title",
+      "name": "タイトル",
+      "kind": "image",
+      "file": "assets/title.svg"
+    },
+    {
+      "id": "as_studio",
+      "name": "スタジオ",
+      "kind": "image",
+      "file": "assets/studio.svg"
+    },
+    {
+      "id": "as_sub",
+      "name": "副調整室",
+      "kind": "image",
+      "file": "assets/sub.svg"
+    },
+    {
+      "id": "as_archive",
+      "name": "資料室",
+      "kind": "image",
+      "file": "assets/archive.svg"
+    },
+    {
+      "id": "as_roof",
+      "name": "屋上",
+      "kind": "image",
+      "file": "assets/roof.svg"
+    },
+    {
+      "id": "as_hikaru",
+      "name": "ヒカル",
+      "kind": "image",
+      "file": "assets/hikaru.svg"
+    },
+    {
+      "id": "as_kenji",
+      "name": "ケンジ",
+      "kind": "image",
+      "file": "assets/kenji.svg"
+    },
+    {
+      "id": "as_yu",
+      "name": "ユウ",
+      "kind": "image",
+      "file": "assets/yu.svg"
+    },
+    {
+      "id": "as_nao",
+      "name": "ナオ",
+      "kind": "image",
+      "file": "assets/nao.svg"
+    }
+  ],
+  "characters": [
+    {
+      "id": "c_hikaru",
+      "name": "天野 ヒカル",
+      "kana": "あまの ひかる",
+      "aliases": [
+        "ヒカル",
+        "天野"
+      ],
+      "color": "#f783ac",
+      "portrait": "as_hikaru",
+      "playable": true,
+      "profile": "深夜番組「ミッドナイト・コール」のDJ。明るく、話がうまい。",
+      "handout": "あなたは**天野ヒカル**。番組のDJ。\n\n## 今夜のあなたの行動\n- **25:30** CMの間に、マグカップを持ってスタジオを出て給湯室へ行った。\n- **25:45** 戻ると、流れるはずのCMが知らない曲になっていた。\n\n## あなたの秘密\nこの番組が今月で終わることを、ディレクターから先に聞いている。みんなにはまだ言っていない。",
+      "goals": "1. 音源をすり替えた人物を突き止める\n2. 番組が終わることは、自分からは話さない"
+    },
+    {
+      "id": "c_kenji",
+      "name": "黒田 ケンジ",
+      "kana": "くろだ けんじ",
+      "aliases": [
+        "ケンジ",
+        "黒田"
+      ],
+      "color": "#ffd43b",
+      "portrait": "as_kenji",
+      "playable": true,
+      "profile": "番組のディレクター。口は悪いが、番組への思いは人一倍。",
+      "handout": "あなたは**黒田ケンジ**。番組のディレクター。\n\n## 今夜のあなたの行動\n- **25:35** 副調整室を離れ、屋上でたばこを吸っていた。\n- **25:45** 放送事故に気づいて、慌てて戻った。\n\n## あなたの秘密\n持ち場を離れて屋上にいたことは知られたくない。",
+      "goals": "1. 音源をすり替えた人物を突き止める\n2. 屋上にいたことを隠し通す"
+    },
+    {
+      "id": "c_yu",
+      "name": "白石 ユウ",
+      "kana": "しらいし ゆう",
+      "aliases": [
+        "ユウ",
+        "白石"
+      ],
+      "color": "#66d9e8",
+      "portrait": "as_yu",
+      "playable": true,
+      "profile": "番組のAD。真面目で、いつも走り回っている。",
+      "handout": "あなたは**白石ユウ**。番組のAD。\n\n## 今夜のあなたの行動\n- **25:20** 資料室で、次のコーナーの資料を探していた。\n- **25:40** 資料室の窓から、副調整室に入っていく人影を見た（誰かは分からない）。\n\n## あなたの秘密\n資料室の机に、構成作家あてのメールが印刷されて置いてあるのを見つけた（あなただけが調べられます）。",
+      "goals": "1. 音源をすり替えた人物を突き止める"
+    },
+    {
+      "id": "c_nao",
+      "name": "緑川 ナオ",
+      "kana": "みどりかわ なお",
+      "aliases": [
+        "ナオ",
+        "緑川"
+      ],
+      "color": "#8ce99a",
+      "portrait": "as_nao",
+      "playable": true,
+      "profile": "番組の構成作家。物静かだが、実は作曲もしている。",
+      "handout": "あなたは**緑川ナオ**。番組の構成作家。\n\n## 今夜のあなたの行動\n- **25:40** 誰もいない副調整室に入り、CMの音源を自分のデモ曲にすり替えた。番組が終わる前に、一度でいいから自分の曲を電波に乗せたかった。\n- **25:45** 何食わぬ顔でスタジオに戻った。\n\n## あなたの秘密\n**あなたが犯人です。** 誰にも気づかれないようにしてください。",
+      "goals": "1. 犯人だと気づかれない（投票で自分に票が集まらない）"
+    },
+    {
+      "id": "c_listener",
+      "name": "謎のリスナー",
+      "aliases": [
+        "リスナー"
+      ],
+      "color": "#adb5bd",
+      "playable": false,
+      "profile": "番組に電話をかけてきた、正体不明のリスナー。"
+    }
+  ],
+  "items": [
+    {
+      "id": "i_cue",
+      "name": "進行表",
+      "kind": "material",
+      "text": "今夜の進行表。\n\n25:30〜25:45　CM（スポンサー3本）\n25:45〜　お便りコーナー"
+    },
+    {
+      "id": "i_cup",
+      "name": "ヒカルのマグカップ",
+      "kind": "info",
+      "text": "スタジオの机に置かれたマグカップ。まだ温かい。DJは25時半ごろ、給湯室に行っていたようだ。"
+    },
+    {
+      "id": "i_tape",
+      "name": "すり替えられた音源",
+      "kind": "item",
+      "text": "機材ラックに差さっていたメモリーカード。ラベルには手書きで「demo」。中には、ピアノの知らない曲が入っていた。"
+    },
+    {
+      "id": "i_log",
+      "name": "入退室記録",
+      "kind": "material",
+      "text": "副調整室の入退室記録。\n\n25:35　黒田（退室）\n25:40　緑川（入室）\n25:43　緑川（退室）"
+    },
+    {
+      "id": "i_mail",
+      "name": "ナオあてのメール",
+      "kind": "material",
+      "text": "印刷されたメール。\n\n「緑川様　デモ曲、拝聴しました。残念ながら今回は……」\n\n構成作家は、作曲家を目指しているようだ。"
+    },
+    {
+      "id": "i_cig",
+      "name": "屋上の吸い殻",
+      "kind": "info",
+      "text": "屋上に落ちていた、まだ新しい吸い殻。番組のスタッフで、たばこを吸うのはディレクターだけだ。"
+    }
+  ],
+  "variables": [
+    {
+      "id": "v_point",
+      "name": "調査ポイント",
+      "type": "number",
+      "initial": 2,
+      "perCharacter": true,
+      "visible": true
+    }
+  ],
+  "phases": [
+    {
+      "id": "ph_intro",
+      "name": "はじめに",
+      "kind": "script",
+      "advance": "gm",
+      "narrator": "anyone",
+      "next": {
+        "type": "next"
+      },
+      "body": "@背景 タイトル\n# テスト用シナリオ（4人用）\nこれは、謎卓の動きを確かめるための短いテスト用シナリオです。\nキャラのセリフは、そのキャラのPLが読んで「次へ」を押します。\n地の文やNPCのセリフは、場面ごとに決められた人が読みます。誰の番かは、テキスト欄の下に出ます。\n間違えて「次へ」を押した時は、テキスト欄の「戻る」で1つ戻せます。\n資料・キャラ・メモ・設定は、画面右上のボタンから開けます。",
+      "guide": "最初の説明です。全員が画面を開けているか確認してから進めましょう。"
+    },
+    {
+      "id": "ph_select",
+      "name": "キャラクター選択",
+      "kind": "charSelect",
+      "advance": "auto",
+      "next": {
+        "type": "next"
+      },
+      "body": "演じるキャラクターを選んでください。全員が選ぶと次に進みます。\n（キャラクターの紹介は、画面右上の「キャラ」でも読めます）",
+      "guide": "全員が選ぶと自動で進みます。"
+    },
+    {
+      "id": "ph_opening",
+      "name": "オープニング",
+      "kind": "script",
+      "advance": "gm",
+      "narrator": "char",
+      "narratorChar": "c_kenji",
+      "next": {
+        "type": "next"
+      },
+      "discord": {
+        "voice": "main",
+        "mute": "keep"
+      },
+      "body": "@背景 スタジオ\n# 深夜1時45分\n// ここから先の地の文は、ケンジのPLが読みます（フェーズの設定）\n深夜ラジオ「ミッドナイト・コール」の生放送中。CMが明けるはずの時間に、知らないピアノの曲が流れ出した。\n@立ち絵 ヒカル 左\nヒカル「ちょっと、なにこの曲！？　CMは？」\n@立ち絵 ケンジ 右\nケンジ「音源がすり替わってる！　誰だ、こんなことをしたのは！」\n@読み手 ユウ\n// ここからはユウのPLが読みます\nそのとき、スタジオの電話が鳴った。番組あての、リスナーからの電話だ。\n@選択肢 投票 電話に出る？\n* 出る -> #出る\n* 出ない -> #出ない\n@選択肢終わり\n@ラベル 出る\n@退場 全員\nリスナー「……今の曲、とてもよかった。作った人に、伝えてあげてください。」\n電話は、それだけ言って切れた。\n@ジャンプ 合流\n@ラベル 出ない\n@退場 全員\n電話はしばらく鳴り続け、やがて止まった。\n@ラベル 合流\n@読み手 ナオ\n// ここからはナオのPLが読みます\n放送は、なんとか次のコーナーにつながった。\n@立ち絵 ユウ 左\nユウ「放送が終わるまで、まだ時間があります。今のうちに調べましょう。」\n@立ち絵 ナオ 右\nナオ「……そうね。誰がやったのか、はっきりさせないと。」\n@退場 全員\n@読み手 誰でも\n@配布 進行表 → 全員\n今夜の進行表が、全員に配られた。（画面右上の「資料」で読めます）",
+      "guide": "地の文の読み手が、ケンジ → ユウ → ナオ → 誰でも と変わります。途中に全員の多数決で選ぶ選択肢があります。"
+    },
+    {
+      "id": "ph_ho",
+      "name": "HO読み込み",
+      "kind": "handout",
+      "advance": "ready",
+      "next": {
+        "type": "next"
+      },
+      "timer": 180,
+      "discord": {
+        "voice": "private",
+        "mute": "keep",
+        "message": "HO読み込みの時間です。キャラ別の個室ボイスに移動します。"
+      },
+      "body": "自分のHO（ハンドアウト）を読み込んでください。読み終わったら「準備完了」を押します。"
+    },
+    {
+      "id": "ph_search",
+      "name": "調査",
+      "kind": "explore",
+      "advance": "ready",
+      "next": {
+        "type": "next"
+      },
+      "timer": 480,
+      "explore": {
+        "locations": [],
+        "start": "loc_studio",
+        "menu": false,
+        "showOthers": true
+      },
+      "onEnter": [
+        {
+          "do": "set",
+          "var": "v_point",
+          "value": 2,
+          "char": "all"
+        }
+      ],
+      "body": "スタジオから、気になる場所へ移動して調べよう。調査ポイントを1つ使うと手がかりを1つ見つけられます（1人2ポイント）。",
+      "guide": "資料室の机はユウだけに見えます。決め手は「入退室記録」と「すり替えられた音源」。"
+    },
+    {
+      "id": "ph_talk",
+      "name": "議論",
+      "kind": "free",
+      "advance": "ready",
+      "next": {
+        "type": "next"
+      },
+      "timer": 360,
+      "discord": {
+        "voice": "main",
+        "mute": "keep",
+        "message": "議論の時間です。"
+      },
+      "body": "見つけた手がかりをもとに話し合ってください。\n手がかりは画面右上の「資料」から、全員に公開したり、特定の人に見せたり、渡したりできます。"
+    },
+    {
+      "id": "ph_vote",
+      "name": "投票",
+      "kind": "vote",
+      "advance": "ready",
+      "vote": {
+        "question": "CMの音源をすり替えたのは誰？",
+        "options": "characters",
+        "tie": "random",
+        "showVoters": true
+      },
+      "next": {
+        "type": "branch",
+        "branches": [
+          {
+            "cond": {
+              "op": "vote",
+              "phase": "ph_vote",
+              "option": "c_nao"
+            },
+            "phase": "ph_end_true"
+          }
+        ],
+        "else": "ph_end_bad"
+      }
+    },
+    {
+      "id": "ph_end_true",
+      "name": "エンディング：真相",
+      "kind": "script",
+      "advance": "gm",
+      "narrator": "anyone",
+      "isEnding": true,
+      "endingName": "真相",
+      "next": {
+        "type": "goto",
+        "phase": "ph_after"
+      },
+      "body": "@背景 副調整室\n# エンディング「真相」\n@立ち絵 ナオ 中央\nナオ「……ごめんなさい。番組が終わる前に、一度だけ、自分の曲を電波に乗せたかったの。」\n入退室記録と「demo」と書かれた音源が、構成作家を指していた。\n翌週、番組の最終回。エンディングで流れたのは、あのピアノの曲だった。"
+    },
+    {
+      "id": "ph_end_bad",
+      "name": "エンディング：迷宮入り",
+      "kind": "script",
+      "advance": "gm",
+      "narrator": "anyone",
+      "isEnding": true,
+      "endingName": "迷宮入り",
+      "next": {
+        "type": "goto",
+        "phase": "ph_after"
+      },
+      "body": "@背景 スタジオ\n# エンディング「迷宮入り」\n結局、誰が音源をすり替えたのかは分からなかった。\n番組はそのまま最終回を迎えた。\n……あのピアノの曲は、いったい誰が作ったのだろう。"
+    },
+    {
+      "id": "ph_after",
+      "name": "感想戦",
+      "kind": "free",
+      "advance": "gm",
+      "next": {
+        "type": "end"
+      },
+      "discord": {
+        "voice": "main",
+        "mute": "none"
+      },
+      "body": "おつかれさまでした！　感想戦です。\n全員が「準備完了」を押すと（GMありの卓ではGMが進めると）、エンドカードが表示されます。"
+    }
+  ],
+  "locations": [
+    {
+      "id": "loc_studio",
+      "name": "スタジオ",
+      "description": "副調整室・資料室・屋上へ行けます。",
+      "voice": true,
+      "screen": {
+        "background": "as_studio",
+        "elements": [
+          {
+            "id": "el_go_sub",
+            "type": "button",
+            "name": "副調整室へ",
+            "x": 5,
+            "y": 22,
+            "w": 26,
+            "h": 13,
+            "label": "副調整室へ",
+            "sub": "移動する",
+            "style": {
+              "bg": "#2e3a52",
+              "fg": "#ffffff",
+              "size": 4,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_sub",
+                "who": "actor"
+              }
+            ]
+          },
+          {
+            "id": "el_go_archive",
+            "type": "button",
+            "name": "資料室へ",
+            "x": 37,
+            "y": 22,
+            "w": 26,
+            "h": 13,
+            "label": "資料室へ",
+            "sub": "移動する",
+            "style": {
+              "bg": "#5a4a36",
+              "fg": "#ffffff",
+              "size": 4,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_archive",
+                "who": "actor"
+              }
+            ]
+          },
+          {
+            "id": "el_go_roof",
+            "type": "button",
+            "name": "屋上へ",
+            "x": 69,
+            "y": 22,
+            "w": 26,
+            "h": 13,
+            "label": "屋上へ",
+            "sub": "移動する",
+            "style": {
+              "bg": "#2a3346",
+              "fg": "#ffffff",
+              "size": 4,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_roof",
+                "who": "actor"
+              }
+            ]
+          },
+          {
+            "id": "el_table",
+            "type": "panel",
+            "name": "机",
+            "x": 58,
+            "y": 48,
+            "w": 16,
+            "h": 16,
+            "label": "机を調べる",
+            "cost": {
+              "var": "v_point",
+              "amount": 1
+            },
+            "gives": [
+              "i_cup"
+            ],
+            "once": "none",
+            "onClick": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "loc_sub",
+      "name": "副調整室",
+      "description": "放送の音を流す機材がそろっている。",
+      "voice": true,
+      "screen": {
+        "background": "as_sub",
+        "elements": [
+          {
+            "id": "el_rack",
+            "type": "panel",
+            "name": "機材ラック",
+            "x": 78,
+            "y": 17,
+            "w": 15,
+            "h": 54,
+            "label": "機材ラックを調べる",
+            "cost": {
+              "var": "v_point",
+              "amount": 1
+            },
+            "gives": [
+              "i_tape"
+            ],
+            "once": "none",
+            "onClick": []
+          },
+          {
+            "id": "el_door_log",
+            "type": "panel",
+            "name": "入口の記録",
+            "x": 12,
+            "y": 54,
+            "w": 30,
+            "h": 16,
+            "label": "入口の記録を調べる",
+            "cost": {
+              "var": "v_point",
+              "amount": 1
+            },
+            "gives": [
+              "i_log"
+            ],
+            "once": "none",
+            "onClick": []
+          },
+          {
+            "id": "el_back1",
+            "type": "button",
+            "name": "スタジオへ",
+            "x": 3,
+            "y": 85,
+            "w": 22,
+            "h": 10,
+            "label": "← スタジオへ",
+            "style": {
+              "bg": "#2e2e33",
+              "fg": "#ffffff",
+              "size": 3.2,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_studio",
+                "who": "actor"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "loc_archive",
+      "name": "資料室",
+      "description": "CDや台本がぎっしり並んでいる。",
+      "voice": true,
+      "screen": {
+        "background": "as_archive",
+        "elements": [
+          {
+            "id": "el_archive_desk",
+            "type": "panel",
+            "name": "机",
+            "x": 68,
+            "y": 46,
+            "w": 26,
+            "h": 26,
+            "label": "机を調べる",
+            "cost": {
+              "var": "v_point",
+              "amount": 1
+            },
+            "gives": [
+              "i_mail"
+            ],
+            "once": "none",
+            "onClick": [],
+            "visibleTo": [
+              "c_yu"
+            ]
+          },
+          {
+            "id": "el_back2",
+            "type": "button",
+            "name": "スタジオへ",
+            "x": 3,
+            "y": 85,
+            "w": 22,
+            "h": 10,
+            "label": "← スタジオへ",
+            "style": {
+              "bg": "#2e2e33",
+              "fg": "#ffffff",
+              "size": 3.2,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_studio",
+                "who": "actor"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "loc_roof",
+      "name": "屋上",
+      "description": "夜の街が見渡せる。",
+      "voice": true,
+      "screen": {
+        "background": "as_roof",
+        "elements": [
+          {
+            "id": "el_roof_floor",
+            "type": "panel",
+            "name": "足もと",
+            "x": 20,
+            "y": 78,
+            "w": 20,
+            "h": 14,
+            "label": "足もとを調べる",
+            "cost": {
+              "var": "v_point",
+              "amount": 1
+            },
+            "gives": [
+              "i_cig"
+            ],
+            "once": "none",
+            "onClick": []
+          },
+          {
+            "id": "el_back3",
+            "type": "button",
+            "name": "スタジオへ",
+            "x": 3,
+            "y": 85,
+            "w": 22,
+            "h": 10,
+            "label": "← スタジオへ",
+            "style": {
+              "bg": "#2e2e33",
+              "fg": "#ffffff",
+              "size": 3.2,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_studio",
+                "who": "actor"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1041,7 +1041,7 @@ ruby rt {
 .loc-occupants {
   position: absolute;
   z-index: 5;
-  top: 19.5%;
+  bottom: 3%;
   left: 2%;
   display: flex;
   gap: 0.6cqw;

@@ -189,7 +189,8 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
   }, [panel, lastChat?.id, view.items.length]);
   const panelUnreadChat = panel !== 'chat' && !!lastChat && lastChat.id !== seenChat && lastChat.from !== view.me.memberId;
   const panelNewItems = panel !== 'docs' && view.items.length > seenItems;
-  const gmLayout = view.me.gm;
+  // GMと、テストプレイ中の作者（キャラの視点に切り替えていても）は右の進行パネルつき
+  const gmLayout = view.me.gm || !!view.test;
   const hud = (
     <HudLayer
       view={view}

@@ -1,0 +1,690 @@
+{
+  "format": "nazotaku/1",
+  "id": "test-3p-yakata",
+  "updatedAt": 1795777645370,
+  "meta": {
+    "title": "【テスト】嵐の夜の洋館",
+    "shortTitle": "嵐の夜の洋館",
+    "hashtag": "#謎卓テスト",
+    "description": "動作確認用の短いマーダーミステリー。嵐で閉ざされた山奥の洋館で、館の主人が書斎で襲われた。容疑者は、館にいた3人。\n（3人用・約20分・GMなしでも遊べるテスト用シナリオ）",
+    "author": "謎卓テスト",
+    "playersMin": 3,
+    "playersMax": 3,
+    "durationMin": 20,
+    "gmMode": "both",
+    "cover": "as_title"
+  },
+  "look": {
+    "titleBg": "as_title",
+    "accent": "#c8a03c",
+    "font": "mincho",
+    "textWindow": "dark"
+  },
+  "assets": [
+    {
+      "id": "as_title",
+      "name": "タイトル",
+      "kind": "image",
+      "file": "assets/title.svg"
+    },
+    {
+      "id": "as_hall",
+      "name": "玄関ホール",
+      "kind": "image",
+      "file": "assets/hall.svg"
+    },
+    {
+      "id": "as_study",
+      "name": "書斎",
+      "kind": "image",
+      "file": "assets/study.svg"
+    },
+    {
+      "id": "as_kitchen",
+      "name": "台所",
+      "kind": "image",
+      "file": "assets/kitchen.svg"
+    },
+    {
+      "id": "as_garden",
+      "name": "庭",
+      "kind": "image",
+      "file": "assets/garden.svg"
+    },
+    {
+      "id": "as_akane",
+      "name": "アカネ",
+      "kind": "image",
+      "file": "assets/akane.svg"
+    },
+    {
+      "id": "as_sota",
+      "name": "ソウタ",
+      "kind": "image",
+      "file": "assets/sota.svg"
+    },
+    {
+      "id": "as_midori",
+      "name": "ミドリ",
+      "kind": "image",
+      "file": "assets/midori.svg"
+    },
+    {
+      "id": "as_keibu",
+      "name": "警部",
+      "kind": "image",
+      "file": "assets/keibu.svg"
+    }
+  ],
+  "characters": [
+    {
+      "id": "c_akane",
+      "name": "緋村 アカネ",
+      "kana": "ひむら あかね",
+      "aliases": [
+        "アカネ",
+        "緋村"
+      ],
+      "color": "#ff8787",
+      "portrait": "as_akane",
+      "playable": true,
+      "profile": "館に招かれた若い画家。気が強く、思ったことをすぐ口にする。",
+      "handout": "あなたは**緋村アカネ**。館の主人・黒崎氏に絵を売り込みに来た画家。\n\n## 今夜のあなたの行動\n- **20:00** 書斎で黒崎氏と口論。「君の絵は買わない」と言われ、腹が立って部屋を出た。\n- **21:00** アトリエから、ランプを持った人影が庭の方へ歩いていくのを見た。\n- **21:15** 悲鳴が聞こえた。\n\n## あなたの秘密\n口論したことは知られたくない。[赤]今夜の最終列車で帰るつもりだった[/赤]ことも。",
+      "goals": "1. 黒崎氏を襲った人物を突き止める\n2. 黒崎氏と口論したことを隠し通す"
+    },
+    {
+      "id": "c_sota",
+      "name": "蒼井 ソウタ",
+      "kana": "あおい そうた",
+      "aliases": [
+        "ソウタ",
+        "蒼井"
+      ],
+      "color": "#74c0fc",
+      "portrait": "as_sota",
+      "playable": true,
+      "profile": "黒崎家に十年仕える執事。物静かで、何でもそつなくこなす。",
+      "handout": "あなたは**蒼井ソウタ**。黒崎家の執事。\n\n## 今夜のあなたの行動\n- **21:00** 書斎に呼ばれ、「今夜限りで辞めてもらう」と告げられた。\n- **21:05** 言い争いになり、旦那様を突き飛ばしてしまった。旦那様は燭台ごと倒れ、頭を打った。\n- **21:10** 動転して庭へ出た。台所に戻り、燭台を洗った。\n\n## あなたの秘密\n**あなたが犯人です。** 誰にも気づかれないようにしてください。\n※ 温室の鍵をずっと持っている。",
+      "goals": "1. 犯人だと気づかれない（投票で自分に票が集まらない）\n2. 温室の鍵のことは話さない"
+    },
+    {
+      "id": "c_midori",
+      "name": "翠川 ミドリ",
+      "kana": "みどりかわ みどり",
+      "aliases": [
+        "ミドリ",
+        "翠川"
+      ],
+      "color": "#8ce99a",
+      "portrait": "as_midori",
+      "playable": true,
+      "profile": "黒崎氏の姪。おとなしいが、観察力がある。",
+      "handout": "あなたは**翠川ミドリ**。黒崎氏の姪で、ただ一人の身内。\n\n## 今夜のあなたの行動\n- **20:30** 誰もいない書斎に忍び込み、遺言書を探した。見つからなかった。\n- **21:15** 自分の部屋で悲鳴を聞いた。\n\n## あなたの秘密\n遺言書を探したことは知られたくない。\n※ 書斎の本棚に、おじさまの日記があることを知っている（あなただけが調べられます）。",
+      "goals": "1. おじさまを襲った人物を突き止める\n2. 書斎に忍び込んだことを隠し通す"
+    },
+    {
+      "id": "c_keibu",
+      "name": "鬼塚 警部",
+      "kana": "おにづか けいぶ",
+      "aliases": [
+        "警部",
+        "鬼塚"
+      ],
+      "color": "#adb5bd",
+      "portrait": "as_keibu",
+      "playable": false,
+      "profile": "嵐の中、たまたま館に居合わせた警部。"
+    }
+  ],
+  "items": [
+    {
+      "id": "i_ticket",
+      "name": "最終列車の切符",
+      "kind": "info",
+      "text": "コートのポケットに入っていた、今夜の最終列車の切符。持ち主は急いで館を出るつもりだったようだ。"
+    },
+    {
+      "id": "i_letter",
+      "name": "解雇通知の下書き",
+      "kind": "material",
+      "text": "机の上に残っていた手紙の下書き。\n\n「蒼井ソウタ殿　本日をもって、その任を解く」"
+    },
+    {
+      "id": "i_diary",
+      "name": "主人の日記",
+      "kind": "material",
+      "text": "黒崎氏の日記。最後のページ。\n\n「アカネの絵は買わない。ミドリには遺産を残す。執事には今夜で辞めてもらう。あの男は最近、温室で何かを隠している」"
+    },
+    {
+      "id": "i_candle",
+      "name": "濡れた燭台",
+      "kind": "item",
+      "text": "台所の流し台に置かれていた燭台。洗ったばかりのように濡れている。書斎の燭台が一本なくなっていた。"
+    },
+    {
+      "id": "i_mud",
+      "name": "泥の靴跡",
+      "kind": "info",
+      "text": "庭のぬかるみに残った靴跡。かかとのすり減った革靴。館で革靴を履いているのは執事だけだ。"
+    },
+    {
+      "id": "i_key",
+      "name": "温室の鍵",
+      "kind": "item",
+      "text": "温室の扉の鍵。執事がいつも持っている。"
+    }
+  ],
+  "variables": [
+    {
+      "id": "v_point",
+      "name": "調査ポイント",
+      "type": "number",
+      "initial": 2,
+      "perCharacter": true,
+      "visible": true
+    }
+  ],
+  "phases": [
+    {
+      "id": "ph_intro",
+      "name": "はじめに",
+      "kind": "script",
+      "advance": "gm",
+      "narrator": "anyone",
+      "next": {
+        "type": "next"
+      },
+      "body": "@背景 タイトル\n# テスト用シナリオ（3人用）\nこれは、謎卓の動きを確かめるための短いテスト用シナリオです。\nキャラのセリフは、そのキャラのPLが読んで「次へ」を押します。\n地の文やNPCのセリフは、場面ごとに決められた人が読みます。誰の番かは、テキスト欄の下に出ます。\n間違えて「次へ」を押した時は、テキスト欄の「戻る」で1つ戻せます。\n資料・キャラ・メモ・設定は、画面右上のボタンから開けます。",
+      "guide": "最初の説明です。全員が画面を開けているか確認してから進めましょう。"
+    },
+    {
+      "id": "ph_select",
+      "name": "キャラクター選択",
+      "kind": "charSelect",
+      "advance": "auto",
+      "next": {
+        "type": "next"
+      },
+      "body": "演じるキャラクターを選んでください。全員が選ぶと次に進みます。\n（キャラクターの紹介は、画面右上の「キャラ」でも読めます）",
+      "guide": "全員が選ぶと自動で進みます。"
+    },
+    {
+      "id": "ph_opening",
+      "name": "オープニング",
+      "kind": "script",
+      "advance": "gm",
+      "narrator": "char",
+      "narratorChar": "c_akane",
+      "next": {
+        "type": "next"
+      },
+      "discord": {
+        "voice": "main",
+        "mute": "keep"
+      },
+      "body": "@背景 玄関ホール\n# 嵐の夜\n// ここから先の地の文・NPCのセリフは、アカネのPLが読みます（フェーズの設定）\n嵐の夜。山奥の洋館に、館の主人・黒崎氏の悲鳴が響いた。\n書斎で倒れていた黒崎氏は頭を強く打ち、意識が戻らない。\n@立ち絵 警部 中央\n警部「嵐で道がふさがっている。警察の応援は朝まで来ない。全員、この館から出ないように。」\n@読み手 ソウタ\n// ここからはソウタのPLが読みます\n雷鳴が響き、館の明かりが一瞬だけ消えた。\n@退場 警部\n@立ち絵 アカネ 左\nアカネ「わたしはずっとアトリエにいたわ。物音なんて聞いていない。」\n@立ち絵 ソウタ 右\nソウタ「わたくしは、台所で夕食の片付けをしておりました。」\n@読み手 ミドリ\n// ここからはミドリのPLが読みます\nミドリが、震える手で胸元を押さえた。\n@退場 全員\n@立ち絵 ミドリ 中央\nミドリ「おじさまが……どうして、こんなことに……。」\n@退場 全員\n@読み手 誰でも\n// ここからは誰が読んでもかまいません\nこうして、長い夜が始まった。",
+      "guide": "地の文の読み手が、アカネ → ソウタ → ミドリ → 誰でも と変わります。"
+    },
+    {
+      "id": "ph_ho",
+      "name": "HO読み込み",
+      "kind": "handout",
+      "advance": "ready",
+      "next": {
+        "type": "next"
+      },
+      "timer": 180,
+      "onEnter": [
+        {
+          "do": "give",
+          "item": "i_key",
+          "to": "c_sota"
+        }
+      ],
+      "discord": {
+        "voice": "private",
+        "mute": "keep",
+        "message": "HO読み込みの時間です。キャラ別の個室ボイスに移動します。"
+      },
+      "body": "自分のHO（ハンドアウト）を読み込んでください。読み終わったら「準備完了」を押します。"
+    },
+    {
+      "id": "ph_search",
+      "name": "調査",
+      "kind": "explore",
+      "advance": "ready",
+      "next": {
+        "type": "next"
+      },
+      "timer": 480,
+      "explore": {
+        "locations": [],
+        "start": "loc_hall",
+        "menu": false,
+        "showOthers": true
+      },
+      "onEnter": [
+        {
+          "do": "set",
+          "var": "v_point",
+          "value": 2,
+          "char": "all"
+        }
+      ],
+      "body": "玄関ホールから気になる場所へ移動して調べよう。調査ポイントを1つ使うと手がかりを1つ見つけられます（1人2ポイント）。",
+      "guide": "書斎の本棚はミドリだけに見えます。決め手は「濡れた燭台」「泥の靴跡」「解雇通知の下書き」。"
+    },
+    {
+      "id": "ph_talk",
+      "name": "議論",
+      "kind": "free",
+      "advance": "ready",
+      "next": {
+        "type": "next"
+      },
+      "timer": 300,
+      "discord": {
+        "voice": "main",
+        "mute": "keep",
+        "message": "議論の時間です。"
+      },
+      "body": "見つけた手がかりをもとに話し合ってください。\n手がかりは画面右上の「資料」から、全員に公開したり、特定の人に見せたり、渡したりできます。"
+    },
+    {
+      "id": "ph_vote",
+      "name": "投票",
+      "kind": "vote",
+      "advance": "ready",
+      "vote": {
+        "question": "黒崎氏を襲ったのは誰？",
+        "options": "characters",
+        "tie": "random",
+        "showVoters": true
+      },
+      "next": {
+        "type": "branch",
+        "branches": [
+          {
+            "cond": {
+              "op": "vote",
+              "phase": "ph_vote",
+              "option": "c_sota"
+            },
+            "phase": "ph_end_true"
+          }
+        ],
+        "else": "ph_end_bad"
+      }
+    },
+    {
+      "id": "ph_end_true",
+      "name": "エンディング：真相",
+      "kind": "script",
+      "advance": "gm",
+      "narrator": "anyone",
+      "isEnding": true,
+      "endingName": "真相",
+      "next": {
+        "type": "goto",
+        "phase": "ph_after"
+      },
+      "body": "@背景 書斎\n# エンディング「真相」\n@立ち絵 ソウタ 中央\nソウタ「……申し訳ございません。旦那様と言い争いになり、つい、突き飛ばしてしまったのです。」\n濡れた燭台、庭の靴跡、そして解雇通知の下書き。すべてが執事を指していた。\n嵐が去った朝、ソウタは警部に付き添われ、静かに館を後にした。"
+    },
+    {
+      "id": "ph_end_bad",
+      "name": "エンディング：迷宮入り",
+      "kind": "script",
+      "advance": "gm",
+      "narrator": "anyone",
+      "isEnding": true,
+      "endingName": "迷宮入り",
+      "next": {
+        "type": "goto",
+        "phase": "ph_after"
+      },
+      "body": "@背景 玄関ホール\n# エンディング「迷宮入り」\n疑われた者は、最後まで否定を続けた。\n朝になって嵐は去ったが、真相は霧の中に消えた。\n……あの夜、書斎にいたのは誰だったのだろう。"
+    },
+    {
+      "id": "ph_after",
+      "name": "感想戦",
+      "kind": "free",
+      "advance": "gm",
+      "next": {
+        "type": "end"
+      },
+      "discord": {
+        "voice": "main",
+        "mute": "none"
+      },
+      "body": "おつかれさまでした！　感想戦です。\n全員が「準備完了」を押すと（GMありの卓ではGMが進めると）、エンドカードが表示されます。"
+    }
+  ],
+  "locations": [
+    {
+      "id": "loc_hall",
+      "name": "玄関ホール",
+      "description": "書斎・台所・庭へ行けます。",
+      "voice": true,
+      "screen": {
+        "background": "as_hall",
+        "elements": [
+          {
+            "id": "el_go_study",
+            "type": "button",
+            "name": "書斎へ",
+            "x": 5,
+            "y": 22,
+            "w": 26,
+            "h": 13,
+            "label": "書斎へ",
+            "sub": "移動する",
+            "style": {
+              "bg": "#3d4f3a",
+              "fg": "#ffffff",
+              "size": 4,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_study",
+                "who": "actor"
+              }
+            ]
+          },
+          {
+            "id": "el_go_kitchen",
+            "type": "button",
+            "name": "台所へ",
+            "x": 37,
+            "y": 22,
+            "w": 26,
+            "h": 13,
+            "label": "台所へ",
+            "sub": "移動する",
+            "style": {
+              "bg": "#7a5a3a",
+              "fg": "#ffffff",
+              "size": 4,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_kitchen",
+                "who": "actor"
+              }
+            ]
+          },
+          {
+            "id": "el_go_garden",
+            "type": "button",
+            "name": "庭へ",
+            "x": 69,
+            "y": 22,
+            "w": 26,
+            "h": 13,
+            "label": "庭へ",
+            "sub": "移動する",
+            "style": {
+              "bg": "#2f4a44",
+              "fg": "#ffffff",
+              "size": 4,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_garden",
+                "who": "actor"
+              }
+            ]
+          },
+          {
+            "id": "el_coat",
+            "type": "panel",
+            "name": "コート掛け",
+            "x": 8,
+            "y": 42,
+            "w": 12,
+            "h": 32,
+            "label": "コート掛けを調べる",
+            "cost": {
+              "var": "v_point",
+              "amount": 1
+            },
+            "gives": [
+              "i_ticket"
+            ],
+            "once": "none",
+            "onClick": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "loc_study",
+      "name": "書斎",
+      "description": "黒崎氏が倒れていた部屋。机と本棚がある。",
+      "voice": true,
+      "screen": {
+        "background": "as_study",
+        "elements": [
+          {
+            "id": "el_desk",
+            "type": "panel",
+            "name": "机",
+            "x": 30,
+            "y": 50,
+            "w": 36,
+            "h": 26,
+            "label": "机を調べる",
+            "cost": {
+              "var": "v_point",
+              "amount": 1
+            },
+            "gives": [
+              "i_letter"
+            ],
+            "once": "none",
+            "onClick": []
+          },
+          {
+            "id": "el_shelf",
+            "type": "panel",
+            "name": "本棚",
+            "x": 69,
+            "y": 15,
+            "w": 26,
+            "h": 60,
+            "label": "本棚を調べる",
+            "cost": {
+              "var": "v_point",
+              "amount": 1
+            },
+            "gives": [
+              "i_diary"
+            ],
+            "once": "none",
+            "onClick": [],
+            "visibleTo": [
+              "c_midori"
+            ]
+          },
+          {
+            "id": "el_back1",
+            "type": "button",
+            "name": "玄関ホールへ",
+            "x": 3,
+            "y": 85,
+            "w": 22,
+            "h": 10,
+            "label": "← 玄関ホールへ",
+            "style": {
+              "bg": "#2e2e33",
+              "fg": "#ffffff",
+              "size": 3.2,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_hall",
+                "who": "actor"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "loc_kitchen",
+      "name": "台所",
+      "description": "夕食の片付けが途中のまま残っている。",
+      "voice": true,
+      "screen": {
+        "background": "as_kitchen",
+        "elements": [
+          {
+            "id": "el_sink",
+            "type": "panel",
+            "name": "流し台",
+            "x": 34,
+            "y": 50,
+            "w": 26,
+            "h": 16,
+            "label": "流し台を調べる",
+            "cost": {
+              "var": "v_point",
+              "amount": 1
+            },
+            "gives": [
+              "i_candle"
+            ],
+            "once": "none",
+            "onClick": []
+          },
+          {
+            "id": "el_back2",
+            "type": "button",
+            "name": "玄関ホールへ",
+            "x": 3,
+            "y": 85,
+            "w": 22,
+            "h": 10,
+            "label": "← 玄関ホールへ",
+            "style": {
+              "bg": "#2e2e33",
+              "fg": "#ffffff",
+              "size": 3.2,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_hall",
+                "who": "actor"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "loc_garden",
+      "name": "庭",
+      "description": "雨でぬかるんでいる。奥に温室がある。",
+      "voice": true,
+      "screen": {
+        "background": "as_garden",
+        "elements": [
+          {
+            "id": "el_mud",
+            "type": "panel",
+            "name": "ぬかるみ",
+            "x": 18,
+            "y": 70,
+            "w": 34,
+            "h": 18,
+            "label": "ぬかるみを調べる",
+            "cost": {
+              "var": "v_point",
+              "amount": 1
+            },
+            "gives": [
+              "i_mud"
+            ],
+            "once": "none",
+            "onClick": []
+          },
+          {
+            "id": "el_greenhouse",
+            "type": "panel",
+            "name": "温室の扉",
+            "x": 75,
+            "y": 45,
+            "w": 8,
+            "h": 18,
+            "label": "温室の扉を開ける",
+            "once": "none",
+            "onClick": [
+              {
+                "do": "if",
+                "cond": {
+                  "op": "has",
+                  "item": "i_key",
+                  "char": "actor"
+                },
+                "then": [
+                  {
+                    "do": "show",
+                    "to": "actor",
+                    "title": "温室",
+                    "text": "鍵を開けて中に入った。棚の陰に、新しい燭台の箱が隠してある。書斎の燭台の代わりにするつもりだったのだろうか。"
+                  }
+                ],
+                "else": [
+                  {
+                    "do": "show",
+                    "to": "actor",
+                    "title": "温室の扉",
+                    "text": "鍵がかかっていて開かない。"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "el_back3",
+            "type": "button",
+            "name": "玄関ホールへ",
+            "x": 3,
+            "y": 85,
+            "w": 22,
+            "h": 10,
+            "label": "← 玄関ホールへ",
+            "style": {
+              "bg": "#2e2e33",
+              "fg": "#ffffff",
+              "size": 3.2,
+              "radius": 2,
+              "shadow": true
+            },
+            "onClick": [
+              {
+                "do": "move",
+                "location": "loc_hall",
+                "who": "actor"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
