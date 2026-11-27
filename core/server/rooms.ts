@@ -475,7 +475,7 @@ async function dispatch(ctx: Ctx, room: Room, rc: RoomContext, user: User, as: s
       if (!discordBotReady(env)) throw new GameError('Discord Botが設定されていません');
       return bot.moveSelf(env, room, actor, a.target);
     case 'gm.start':
-      return room.start(self);
+      return room.start(self, a.force);
     case 'gm.next':
       return room.gmNext(self);
     case 'gm.goto':
@@ -537,18 +537,25 @@ async function discordStructural(ctx: Ctx, code: string, user: User, a: Extract<
   let message = '';
   if (a.t === 'gm.discordLink') {
     if (l.room.d.discord) throw new GameError('すでにDiscordと連携しています');
+    const create = a.channels ?? true;
     const perms = await bot.memberPermissions(env, a.guildId, user.id).catch(() => {
       throw new GameError('そのサーバーのメンバーではありません');
     });
-    if (a.channels && !bot.canManageChannels(perms)) throw new GameError('チャンネルを作るには、そのサーバーで「チャンネルの管理」権限が必要です');
-    const channels = await bot.textChannels(env, a.guildId);
-    if (!channels.some((c) => c.id === a.channelId)) throw new GameError('そのチャンネルが見つかりません');
+    if (create && !bot.canManageChannels(perms)) throw new GameError('チャンネルを作るには、そのサーバーで「チャンネルの管理」権限が必要です');
+    if (a.channelId && !(await bot.textChannels(env, a.guildId)).some((c) => c.id === a.channelId)) throw new GameError('そのチャンネルが見つかりません');
+    if (!create && !a.channelId) throw new GameError('案内を出すチャンネルを選んでください');
     const guild = await bot.dapi<{ name: string }>(env, 'GET', `/guilds/${a.guildId}`);
-    l.room.d.discord = { guildId: a.guildId, guildName: guild.name, channelId: a.channelId, charVoice: {}, created: [], muted: [], locVoice: {} };
-    if (a.channels) await bot.setupChannels(env, l.room);
-    const panel = await bot.postMessage(env, a.channelId, bot.panelPayload(l.room, origin)).catch(() => null);
-    if (panel) l.room.d.discord.panelMessageId = panel.id;
-    message = a.channels ? `「${guild.name}」と連携し、専用のカテゴリーとボイスチャンネルを作りました` : `「${guild.name}」と連携しました`;
+    l.room.d.discord = { guildId: a.guildId, guildName: guild.name, channelId: a.channelId ?? '', charVoice: {}, created: [], muted: [], locVoice: {} };
+    // 専用カテゴリー・進行チャンネル・ボイス（全体・キャラ別・場所別）をまとめて作る
+    if (create) await bot.setupChannels(env, l.room);
+    // 案内（参加ボタン）は、作った進行チャンネルに出す
+    const panelChannel = a.channelId || l.room.d.discord.textChannelId;
+    if (panelChannel) {
+      l.room.d.discord.channelId = panelChannel;
+      const panel = await bot.postMessage(env, panelChannel, bot.panelPayload(l.room, origin)).catch(() => null);
+      if (panel) l.room.d.discord.panelMessageId = panel.id;
+    }
+    message = create ? `「${guild.name}」に、専用のカテゴリー・進行チャンネル・ボイス（全体・キャラ別・場所別）を用意しました` : `「${guild.name}」と連携しました`;
   } else if (a.op === 'setup') {
     if (!l.room.d.discord) throw new GameError('先にDiscordのサーバーと連携してください');
     const perms = await bot.memberPermissions(env, l.room.d.discord.guildId, user.id).catch(() => 0n);
@@ -566,6 +573,11 @@ async function discordStructural(ctx: Ctx, code: string, user: User, a: Extract<
     room.notifyMembers();
   });
   return message;
+}
+
+/** 部屋を作った直後に、Discordに卓を用意する（チャンネルを全部作る） */
+export async function prepareDiscord(ctx: Ctx, code: string, user: User, guildId: string) {
+  return discordStructural(ctx, code, user, { t: 'gm.discordLink', guildId, channels: true });
 }
 
 export async function roomAct(ctx: Ctx, code: string, user: User, body: { a?: unknown; as?: string; fx?: number }) {

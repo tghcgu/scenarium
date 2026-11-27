@@ -15,9 +15,6 @@ function DiscordLinker({ act }: { act: Act }) {
   const [guilds, setGuilds] = useState<{ id: string; name: string }[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [guild, setGuild] = useState('');
-  const [channels, setChannels] = useState<{ id: string; name: string }[]>([]);
-  const [channel, setChannel] = useState('');
-  const [create, setCreate] = useState(true);
   const [busy, setBusy] = useState(false);
   const loadGuilds = () => {
     setError(null);
@@ -30,17 +27,6 @@ function DiscordLinker({ act }: { act: Act }) {
       .catch((e) => setError((e as Error).message));
   };
   useEffect(loadGuilds, []);
-  useEffect(() => {
-    if (!guild) return;
-    setChannels([]);
-    setChannel('');
-    api<{ id: string; name: string }[]>('GET', `/api/discord/guilds/${guild}/channels`)
-      .then((c) => {
-        setChannels(c);
-        setChannel(c[0]?.id ?? '');
-      })
-      .catch((e) => toast((e as Error).message, 'error'));
-  }, [guild]);
   if (error) return <div className="small muted">{error}</div>;
   if (!guilds) return <div className="small muted">サーバーを読み込み中…</div>;
   if (!guilds.length)
@@ -51,9 +37,9 @@ function DiscordLinker({ act }: { act: Act }) {
           <>
             {' '}
             <a href={me.discord.inviteUrl} target="_blank" rel="noreferrer">
-              Botをサーバーに招待
+              Botをサーバーに入れる
             </a>
-            してから
+            と使えます。
           </>
         )}{' '}
         <button className="btn btn-sm" onClick={loadGuilds}>
@@ -63,36 +49,29 @@ function DiscordLinker({ act }: { act: Act }) {
     );
   return (
     <div>
-      <div className="small muted mb">Discordのサーバーと連携すると、場所やフェーズに合わせてボイスチャンネルを自動で移動できます。</div>
-      <select className="select select-sm mb" value={guild} onChange={(e) => setGuild(e.target.value)}>
-        {guilds.map((g) => (
-          <option key={g.id} value={g.id}>
-            {g.name}
-          </option>
-        ))}
-      </select>
-      <select className="select select-sm mb" value={channel} onChange={(e) => setChannel(e.target.value)}>
-        {channels.map((c) => (
-          <option key={c.id} value={c.id}>
-            #{c.name}（案内を出すチャンネル）
-          </option>
-        ))}
-      </select>
-      <label className="check small mb">
-        <input type="checkbox" checked={create} onChange={(e) => setCreate(e.target.checked)} />
-        専用のカテゴリーとボイス（全体・キャラ別・場所別）を作る
-      </label>
+      <div className="small muted mb">専用のカテゴリー・進行チャンネル・ボイス（全体・キャラ別・場所別）を作り、参加の案内を出します。場所やフェーズに合わせて、ボイスも自動で移動します。</div>
+      {guilds.length > 1 ? (
+        <select className="select select-sm mb" value={guild} onChange={(e) => setGuild(e.target.value)}>
+          {guilds.map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.name}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <div className="small mb">サーバー：{guilds[0].name}</div>
+      )}
       <button
         className="btn btn-sm btn-primary btn-block"
-        disabled={!guild || !channel || busy}
+        disabled={!guild || busy}
         onClick={async () => {
           setBusy(true);
-          const r = await act({ t: 'gm.discordLink', guildId: guild, channelId: channel, channels: create });
+          const r = await act({ t: 'gm.discordLink', guildId: guild, channels: true });
           setBusy(false);
           if (r.ok && typeof r.data === 'string') toast(r.data, 'success');
         }}
       >
-        {busy ? '連携しています…' : 'このサーバーと連携する'}
+        {busy ? '用意しています…' : 'Discordに卓を用意する'}
       </button>
     </div>
   );

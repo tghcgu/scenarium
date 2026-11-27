@@ -188,8 +188,14 @@ function Choices({ view, act }: { view: PlayView; act: Act }) {
 function Lobby({ view, act, inviteUrl }: { view: PlayView; act: Act; inviteUrl: string }) {
   const r = view.room;
   const [setup, setSetup] = useState(false);
-  const players = view.members.filter((m) => m.role === 'player' && !m.virtual);
+  // 接続しているプレイヤー（テストプレイの仮の参加者も数える）
+  const players = view.members.filter((m) => m.role === 'player' && (m.virtual || m.online));
   const enough = players.length >= r.playersMin;
+  const isGm = view.me.role === 'gm';
+  const start = () => {
+    if (enough) return void act({ t: 'gm.start' });
+    if (isGm && confirm(`プレイヤーが足りません（いま${players.length}人・${r.playersMin}人から遊べます）。それでも始めますか？`)) void act({ t: 'gm.start', force: true });
+  };
   return (
     <div className="lobby">
       <div className="lobby-title">{r.title}</div>
@@ -221,11 +227,13 @@ function Lobby({ view, act, inviteUrl }: { view: PlayView; act: Act; inviteUrl: 
                 Discordと参加者の設定
               </button>
             )}
-            <button className="btn btn-primary" onClick={() => void act({ t: 'gm.start' })}>
+            <button className="btn btn-primary" disabled={!enough && !isGm} onClick={start} title={enough ? undefined : `あと${r.playersMin - players.length}人そろうと始められます`}>
               ▶ ゲームを始める
             </button>
           </div>
-          {r.mode === 'gmless' && <div className="lobby-sub">全員そろったら、誰かが「ゲームを始める」を押してください</div>}
+          {r.mode === 'gmless' && (
+            <div className="lobby-sub">{enough ? '全員そろったら、誰かが「ゲームを始める」を押してください' : `あと${r.playersMin - players.length}人そろうと始められます`}</div>
+          )}
         </>
       ) : (
         <div className="lobby-sub">GMがゲームを始めるのを待っています…</div>
@@ -571,6 +579,14 @@ export function Stage({
                 <button className="btn" onClick={() => setEndHidden(true)}>
                   閉じて感想戦へ
                 </button>
+                {view.me.control && r.discord?.channels && (
+                  <button
+                    className="btn"
+                    onClick={() => confirm('Discordに作ったカテゴリーとチャンネルを消しますか？') && void act({ t: 'gm.discord', op: 'cleanup' })}
+                  >
+                    Discordのチャンネルを片付ける
+                  </button>
+                )}
               </div>
             </div>
           )}

@@ -588,7 +588,7 @@ export function HudEditor() {
     <div className="ed-page ed-page-wide">
       <div className="ed-h1">共通ボタン</div>
       <p className="small muted mb">
-        すべての画面の上に出るボタンです。資料・キャラ・メモ・設定・準備完了・次へ などを、好きな位置・大きさ・色で置けます。いらないボタンは消せます。PLの画面には、ここに置いたボタンとフェーズ・場所の画面だけが出ます（右側の欄はありません）。
+        すべての画面の上に出るボタンです。資料・キャラ・設定・準備完了・次へ などを、好きな位置・大きさ・色で置けます。いらないボタンは消せます。PLの画面には、ここに置いたボタンとフェーズ・場所の画面だけが出ます（右側の欄はありません）。
       </p>
       <ScreenEditor
         screen={sc.hud ?? defaultHud()}

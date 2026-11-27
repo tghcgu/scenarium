@@ -274,13 +274,28 @@ function DiscordCard() {
 }
 
 function CreateRoomModal({ sc, onClose }: { sc: ScenarioListItem; onClose: () => void }) {
+  const me = useMe();
   const canGm = sc.canEdit;
   const [mode, setMode] = useState<'gm' | 'gmless'>(sc.gmMode === 'gm' || (canGm && sc.gmMode !== 'gmless') ? 'gm' : 'gmless');
   const [busy, setBusy] = useState(false);
+  // 卓の準備：Discordにボイスチャンネルなどを全部用意する（Botが入っていて、管理できるサーバーがある時）
+  const [guilds, setGuilds] = useState<{ id: string; name: string }[] | null>(me.discord.botReady ? null : []);
+  const [guild, setGuild] = useState('');
+  const [prepare, setPrepare] = useState(true);
+  useEffect(() => {
+    if (!me.discord.botReady) return;
+    api<{ id: string; name: string }[]>('GET', '/api/discord/guilds')
+      .then((g) => {
+        setGuilds(g);
+        if (g[0]) setGuild(g[0].id);
+      })
+      .catch(() => setGuilds([]));
+  }, [me.discord.botReady]);
   const submit = async () => {
     setBusy(true);
     try {
-      const r = await api<{ code: string }>('POST', '/api/rooms', { scenarioId: sc.id, mode });
+      const r = await api<{ code: string; discordError?: string }>('POST', '/api/rooms', { scenarioId: sc.id, mode, guildId: prepare && guild ? guild : undefined });
+      if (r.discordError) alert(`部屋はできましたが、Discordの準備に失敗しました：${r.discordError}\n（部屋の中から、もう一度用意できます）`);
       location.href = `/r/${r.code}`;
     } catch (e) {
       toast((e as Error).message, 'error');
@@ -299,7 +314,7 @@ function CreateRoomModal({ sc, onClose }: { sc: ScenarioListItem; onClose: () =>
             やめる
           </button>
           <button className="btn btn-primary" disabled={busy || (mode === 'gm' && !canGm) || (mode === 'gmless' && sc.gmMode === 'gm')} onClick={submit}>
-            作成して入室
+            {busy ? (prepare && guild ? 'Discordに用意しています…' : '作成しています…') : '作成して入室'}
           </button>
         </>
       }
@@ -316,8 +331,34 @@ function CreateRoomModal({ sc, onClose }: { sc: ScenarioListItem; onClose: () =>
         </label>
         {!canGm && <div className="field-help">GMありの部屋は、シナリオの作者だけが作れます（GMはすべての秘密を見られるため）。</div>}
         {sc.gmMode === 'gm' && !canGm && <div className="field-help">このシナリオはGMが必要なため、作者に部屋を作ってもらってください。</div>}
+        {guilds === null ? (
+          <div className="small muted mt">Discordのサーバーを確認しています…</div>
+        ) : guilds.length > 0 ? (
+          <div className="mt">
+            <label className="check">
+              <input type="checkbox" checked={prepare} onChange={(e) => setPrepare(e.target.checked)} />
+              Discordにボイスチャンネルなどを用意する
+            </label>
+            {prepare && guilds.length > 1 && (
+              <select className="select select-sm mt-sm" value={guild} onChange={(e) => setGuild(e.target.value)}>
+                {guilds.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            {prepare && (
+              <div className="field-help mt-sm">
+                「{guilds.find((g) => g.id === guild)?.name}」に、専用のカテゴリー・進行チャンネル・ボイス（全体・キャラ別・場所別）を作り、参加の案内を出します。
+              </div>
+            )}
+          </div>
+        ) : me.discord.botReady ? (
+          <div className="field-help mt">Botが入っていて、あなたが管理しているDiscordサーバーがないため、ボイスチャンネルは用意しません。</div>
+        ) : null}
       </div>
-      <div className="small muted">作成後、部屋のURLをDiscordに貼りましょう。みんなはURLを開いてDiscordでログインするだけで参加できます。</div>
+      <div className="small muted">みんなは部屋のURLを開いて、自分の名前を選ぶか、DiscordのIDを入れるだけで参加できます（Discordを用意した時は、進行チャンネルに参加の案内も出ます）。</div>
     </Modal>
   );
 }

@@ -95,14 +95,11 @@ export interface Variable {
 export type ElementType = 'button' | 'image' | 'text' | 'item' | 'panel' | 'character' | 'input' | 'system';
 
 /** システムボタン：資料やメモを開く・準備完了・次へ など。作者が好きな位置・見た目で置ける */
-export type SystemKind = 'docs' | 'chars' | 'notes' | 'log' | 'chat' | 'settings' | 'ready' | 'advance' | 'voice' | 'timer';
+export type SystemKind = 'docs' | 'chars' | 'settings' | 'ready' | 'advance' | 'voice' | 'timer';
 
 export const SYSTEM_LABEL: Record<SystemKind, string> = {
   docs: '資料',
   chars: 'キャラ',
-  notes: 'メモ',
-  log: 'ログ',
-  chat: 'チャット',
   settings: '設定',
   ready: '準備完了',
   advance: '次へ',
@@ -113,9 +110,6 @@ export const SYSTEM_LABEL: Record<SystemKind, string> = {
 export const SYSTEM_HELP: Record<SystemKind, string> = {
   docs: '自分のHO・目標・手に入れた情報や資料を開く',
   chars: 'キャラクターの紹介を開く',
-  notes: '自分だけのメモを開く',
-  log: 'これまでの出来事を開く',
-  chat: '文字のチャットを開く',
   settings: '音量（BGM・効果音）と全画面表示',
   ready: '準備完了／取り消し（準備完了で進むフェーズの時だけ出ます）',
   advance: '次へ進む（その人が進められる時だけ出ます。台本の文章はテキスト欄のクリックで進みます）',
@@ -461,10 +455,9 @@ export function defaultHud(): Screen {
   const b = (id: string, sys: SystemKind, x: number, y: number, w: number, h: number, style: ElementStyle = st): ScreenElement => ({ id, type: 'system', sys, label: SYSTEM_LABEL[sys], x, y, w, h, style });
   return {
     elements: [
-      b('hud_timer', 'timer', 44.5, 2, 11, 6.5, { ...st, size: 3.4 }),
-      b('hud_docs', 'docs', 61, 2, 8.5, 6.5),
-      b('hud_chars', 'chars', 70.5, 2, 8.5, 6.5),
-      b('hud_notes', 'notes', 80, 2, 8.5, 6.5),
+      b('hud_timer', 'timer', 58, 2, 11, 6.5, { ...st, size: 3.4 }),
+      b('hud_docs', 'docs', 70.5, 2, 8.5, 6.5),
+      b('hud_chars', 'chars', 80, 2, 8.5, 6.5),
       b('hud_settings', 'settings', 89.5, 2, 8.5, 6.5),
       b('hud_ready', 'ready', 61, 89, 18, 8, { ...st, size: 3, bg: '#2f2f33' }),
       b('hud_advance', 'advance', 80, 89, 18, 8, { bg: '#c8a03c', fg: '#17140c', size: 3, radius: 2 }),

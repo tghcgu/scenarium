@@ -289,7 +289,7 @@ export type ClientAction =
   | { t: 'move'; location: string }
   | { t: 'test.viewAs'; memberId: string }
   // GM・進行役
-  | { t: 'gm.start' }
+  | { t: 'gm.start'; force?: boolean }
   | { t: 'gm.next' }
   | { t: 'gm.goto'; phase: string; line?: number }
   | { t: 'gm.timer'; op: 'start' | 'pause' | 'resume' | 'reset' | 'add'; seconds?: number }
@@ -306,7 +306,7 @@ export type ClientAction =
   | { t: 'gm.restart' }
   | { t: 'gm.discord'; op: 'voice-main' | 'voice-private' | 'mute' | 'unmute' | 'setup' | 'cleanup' }
   | { t: 'gm.settings'; allowGuests?: boolean }
-  | { t: 'gm.discordLink'; guildId: string; channelId: string; channels: boolean };
+  | { t: 'gm.discordLink'; guildId: string; channelId?: string; channels?: boolean };
 
 export type Ack<T = unknown> = { ok: true; data?: T } | { ok: false; error: string };
 

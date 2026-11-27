@@ -511,9 +511,18 @@ export class Room {
   // -------------------------------------------------------------------
   // 進行
   // -------------------------------------------------------------------
-  start(by: Member) {
+  /** ロビーにそろっているプレイヤーの数（接続している人。テストプレイの仮の参加者も数える） */
+  presentPlayers() {
+    return this.players().filter((m) => m.virtual || !m.discordId || !this.online.size || this.online.has(m.id)).length;
+  }
+
+  start(by: Member, force = false) {
     if (!this.canControl(by) && !(this.d.mode === 'gmless' && by.role === 'player')) throw new GameError('ゲームを開始できるのはGMだけです');
     if (this.d.status !== 'lobby') throw new GameError('すでに始まっています');
+    const n = this.presentPlayers();
+    const min = this.sc.meta.playersMin;
+    // GMレスはそろうまで始められない。GMありはGMが確認すれば始められる
+    if (n < min && !(force && by.role === 'gm')) throw new GameError(`プレイヤーがそろっていません（いま${n}人・${min}人から遊べます）`);
     if (!this.sc.phases.length) throw new GameError('このシナリオにはフェーズがありません');
     this.d.status = 'playing';
     this.d.startedAt = Date.now();

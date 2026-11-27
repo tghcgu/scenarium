@@ -21,7 +21,7 @@ export const ActionZ = z.discriminatedUnion('t', [
   z.object({ t: z.literal('rename'), name: z.string().max(64) }),
   z.object({ t: z.literal('voice'), target: z.enum(['main', 'private']) }),
   z.object({ t: z.literal('test.viewAs'), memberId: Str }),
-  z.object({ t: z.literal('gm.start') }),
+  z.object({ t: z.literal('gm.start'), force: z.boolean().optional() }),
   z.object({ t: z.literal('gm.next') }),
   z.object({ t: z.literal('gm.goto'), phase: Str, line: z.number().int().optional() }),
   z.object({ t: z.literal('gm.timer'), op: z.enum(['start', 'pause', 'resume', 'reset', 'add']), seconds: z.number().optional() }),
@@ -37,5 +37,6 @@ export const ActionZ = z.discriminatedUnion('t', [
   z.object({ t: z.literal('gm.end') }),
   z.object({ t: z.literal('gm.restart') }),
   z.object({ t: z.literal('gm.discord'), op: z.enum(['voice-main', 'voice-private', 'mute', 'unmute', 'setup', 'cleanup']) }),
+  z.object({ t: z.literal('gm.discordLink'), guildId: Str, channelId: Str.optional(), channels: z.boolean().optional() }),
   z.object({ t: z.literal('gm.settings'), allowGuests: z.boolean().optional() }),
 ]);

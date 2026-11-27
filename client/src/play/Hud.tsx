@@ -1,4 +1,4 @@
-// 共通の画面（HUD）：作者が置いたボタン（資料・メモ・設定・準備完了・次へ など）を、画面の中に出す
+// 共通の画面（HUD）：作者が置いたボタン（資料・キャラ・設定・準備完了・次へ など）を、画面の中に出す
 import { useEffect, useState } from 'react';
 import type { ElementV, PlayView } from '../../../shared/protocol';
 import { SYSTEM_LABEL, type SystemKind } from '../../../shared/scenario';
@@ -7,14 +7,11 @@ import { fmtTime } from '../lib/util';
 import { ElementVisual } from './Elements';
 
 /** 画面の中で開く窓 */
-export type PanelKind = 'docs' | 'chars' | 'notes' | 'log' | 'chat' | 'settings' | 'gm';
+export type PanelKind = 'docs' | 'chars' | 'settings' | 'gm';
 
 export const PANEL_TITLE: Record<PanelKind, string> = {
   docs: '資料',
   chars: 'キャラクター',
-  notes: 'メモ',
-  log: 'ログ',
-  chat: 'チャット',
   settings: '設定',
   gm: '進行',
 };
@@ -95,7 +92,7 @@ export function HudLayer({
     return el.label || SYSTEM_LABEL[k];
   };
 
-  const els = view.hud.filter((el) => el.type !== 'system' || (el.sys && sysVisible(el.sys, view)));
+  const els = view.hud.filter((el) => el.type !== 'system' || (el.sys && el.sys in SYSTEM_LABEL && sysVisible(el.sys, view)));
   const box = (el: { x: number; y: number; w: number; h: number }) => ({ position: 'absolute' as const, left: `${el.x}%`, top: `${el.y}%`, width: `${el.w}%`, height: `${el.h}%` });
   return (
     <div className="layer hud-layer">

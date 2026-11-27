@@ -9,10 +9,10 @@ import { RichText } from '../ui/RichText';
 import { GmPanel } from './GmPanel';
 import { HudLayer, PANEL_TITLE, type PanelKind } from './Hud';
 import { SettingsBody, SettingsMenu } from './Settings';
-import { CharactersPanel, ChatPanel, DocsPanel, ItemModal, LogPanel, NotesPanel } from './SidePanel';
+import { CharactersPanel, DocsPanel, ItemModal, LogPanel } from './SidePanel';
 import { charOf, Stage } from './Stage';
 
-type Tab = 'docs' | 'chars' | 'chat' | 'log' | 'notes' | 'gm';
+type Tab = 'docs' | 'chars' | 'log' | 'gm';
 
 function Timer({ timer, now }: { timer: TimerV; now: () => number }) {
   const [, tick] = useState(0);
@@ -148,8 +148,6 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
   const control = view.me.control;
   const [tab, setTab] = useState<Tab>(control ? 'gm' : 'docs');
   const [openItem, setOpenItem] = useState<string | null>(null);
-  const lastChat = view.chat.findLast((c) => c.kind !== 'system');
-  const [seenChat, setSeenChat] = useState(lastChat?.id);
   const [seenItems, setSeenItems] = useState(view.items.length);
 
   useEffect(() => {
@@ -169,14 +167,12 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
     document.title = `${view.room.title} | 謎卓`;
   }, [view.room.title]);
   useEffect(() => {
-    if (tab === 'chat') setSeenChat(lastChat?.id);
     if (tab === 'docs') setSeenItems(view.items.length);
-  }, [tab, lastChat?.id, view.items.length]);
+  }, [tab, view.items.length]);
   useEffect(() => {
     if (!control && tab === 'gm') setTab('docs');
   }, [control, tab]);
 
-  const unreadChat = tab !== 'chat' && lastChat && lastChat.id !== seenChat && lastChat.from !== view.me.memberId;
   const newItems = tab !== 'docs' && view.items.length > seenItems;
   const inviteUrl = `${location.origin}/r/${view.room.code}`;
   const item = openItem ? (view.items.find((i) => i.id === openItem) ?? view.gm?.items.find((i) => i.id === openItem)) : undefined;
@@ -184,10 +180,8 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
 
   const [panel, setPanel] = useState<PanelKind | null>(null);
   useEffect(() => {
-    if (panel === 'chat') setSeenChat(lastChat?.id);
     if (panel === 'docs') setSeenItems(view.items.length);
-  }, [panel, lastChat?.id, view.items.length]);
-  const panelUnreadChat = panel !== 'chat' && !!lastChat && lastChat.id !== seenChat && lastChat.from !== view.me.memberId;
+  }, [panel, view.items.length]);
   const panelNewItems = panel !== 'docs' && view.items.length > seenItems;
   // GMと、テストプレイ中の作者（キャラの視点に切り替えていても）は右の進行パネルつき
   const gmLayout = view.me.gm || !!view.test;
@@ -196,7 +190,7 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
       view={view}
       act={act}
       now={now}
-      badges={{ docs: gmLayout ? false : panelNewItems, chat: gmLayout ? false : panelUnreadChat }}
+      badges={{ docs: gmLayout ? false : panelNewItems }}
       onPanel={setPanel}
       onOpenItem={setOpenItem}
     />
@@ -205,12 +199,9 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
     <>
       {panel && (
         <Modal open onClose={() => setPanel(null)} title={PANEL_TITLE[panel]} size={panel === 'settings' ? 'sm' : 'md'}>
-          <div className={cx('panel-modal', panel === 'chat' && 'panel-modal-chat')}>
+          <div className="panel-modal">
             {panel === 'docs' && <DocsPanel view={view} onOpenItem={setOpenItem} />}
             {panel === 'chars' && <CharactersPanel view={view} act={act} />}
-            {panel === 'notes' && <NotesPanel view={view} act={act} />}
-            {panel === 'log' && <LogPanel view={view} />}
-            {panel === 'chat' && <ChatPanel view={view} act={act} />}
             {panel === 'settings' && <SettingsBody />}
             {panel === 'gm' && control && <GmPanel view={view} act={act} inviteUrl={inviteUrl} />}
           </div>
@@ -222,7 +213,7 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
     </>
   );
 
-  // PL（GMレスは全員PL）：画面だけ。資料・メモ・設定などは、作者が画面に置いたボタンから開く
+  // PL（GMレスは全員PL）：画面だけ。資料・キャラ・設定などは、作者が画面に置いたボタンから開く
   if (!gmLayout)
     return (
       <div className="play-solo">
@@ -237,9 +228,7 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
   const tabs: [Tab, string, boolean?][] = [
     ['docs', '資料', newItems],
     ['chars', 'キャラ'],
-    ['chat', 'チャット', !!unreadChat],
     ['log', 'ログ'],
-    ['notes', 'メモ'],
   ];
   if (control) tabs.unshift(['gm', view.me.gm ? 'GM' : '進行']);
 
@@ -262,13 +251,11 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
               </button>
             ))}
           </div>
-          <div className="side-body" style={tab === 'chat' ? { display: 'flex', flexDirection: 'column' } : undefined}>
+          <div className="side-body">
             {tab === 'gm' && control && <GmPanel view={view} act={act} inviteUrl={inviteUrl} />}
             {tab === 'docs' && <DocsPanel view={view} onOpenItem={setOpenItem} />}
             {tab === 'chars' && <CharactersPanel view={view} act={act} />}
-            {tab === 'chat' && <ChatPanel view={view} act={act} />}
             {tab === 'log' && <LogPanel view={view} />}
-            {tab === 'notes' && <NotesPanel view={view} act={act} />}
           </div>
         </aside>
       </div>

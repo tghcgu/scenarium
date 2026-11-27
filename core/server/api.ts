@@ -172,7 +172,7 @@ route('GET', '/api/rooms', async (ctx) => {
 
 route('POST', '/api/rooms', async (ctx) => {
   const user = await requireUser(ctx);
-  const body = await readJson<{ scenarioId?: string; mode?: string }>(ctx.request);
+  const body = await readJson<{ scenarioId?: string; mode?: string; guildId?: string }>(ctx.request);
   const row = await S.getRow(ctx.env, String(body.scenarioId ?? ''));
   if (!S.canPlay(user, row)) throw new HttpError(403, 'このシナリオは遊べません（非公開です）');
   const sc = S.parseScenario(row);
@@ -181,7 +181,17 @@ route('POST', '/api/rooms', async (ctx) => {
     throw new HttpError(403, 'GMありの部屋を作れるのは、シナリオの作者だけです（GMはすべての秘密を見られるため）');
   if (mode === 'gmless' && sc.meta.gmMode === 'gm') throw new HttpError(400, 'このシナリオはGMが必要です');
   const { code } = await R.createRoom(ctx, { sc, scenarioId: row.id, mode, host: user, allowGuests: true });
-  return json({ code });
+  // 卓の準備：Discordのチャンネル（専用カテゴリー・進行・ボイス）を全部用意する
+  let discord: string | undefined;
+  let discordError: string | undefined;
+  if (body.guildId && discordBotReady(ctx.env)) {
+    try {
+      discord = await R.prepareDiscord(ctx, code, user, String(body.guildId));
+    } catch (e) {
+      discordError = (e as Error).message;
+    }
+  }
+  return json({ code, discord, discordError });
 });
 
 route('GET', '/api/rooms/:code', async (ctx, p) => {
