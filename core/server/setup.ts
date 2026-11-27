@@ -1,6 +1,6 @@
 // セットアップ画面（/setup）：Botのトークンと Client Secret を貼るだけで、Discord連携を設定する
 // 残りの値（アプリID・Public Key）はトークンから取得し、Interactions Endpoint URL とコマンドも自動で登録する
-import { devLoginAllowed, getUser, isAdmin, resetOwnerCache } from './auth';
+import { currentAppName, devLoginAllowed, getUser, isAdmin, resetOwnerCache } from './auth';
 import { apiBase, checkSetupToken, clearSetupToken, DISCORD_API, inviteUrlFor, saveDiscordConfig } from './config';
 import { registerCommands } from './discord';
 import type { Ctx, Env } from './env';
@@ -35,7 +35,7 @@ export async function setupStatus(ctx: Ctx): Promise<Response> {
   return json({
     configured,
     source: env.DISCORD_SOURCE ?? null,
-    appName: env.DISCORD_APP_NAME ?? null,
+    appName: currentAppName(env),
     appId,
     canSetup: !!env.APP_SECRET && (await canSetup(ctx, k)),
     appSecretReady: !!env.APP_SECRET,

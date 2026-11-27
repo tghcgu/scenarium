@@ -69,7 +69,12 @@ export function devLoginAllowed(ctx: Ctx) {
 }
 
 // ---------------------------------------------------------------- 管理者
-let ownerCache: { ids: string[]; at: number } | null = null;
+let ownerCache: { ids: string[]; at: number; name?: string } | null = null;
+
+/** Discordアプリの今の名前（後から名前を変えても、10分ほどで表示が追いつく） */
+export function currentAppName(env: Env) {
+  return ownerCache?.name ?? env.DISCORD_APP_NAME ?? null;
+}
 
 /** Discordアプリを設定し直した時に呼ぶ（持ち主＝管理者を取り直す） */
 export function resetOwnerCache() {
@@ -82,9 +87,9 @@ export async function adminIds(env: Env): Promise<Set<string>> {
     try {
       const res = await fetch(`${apiBase(env)}/oauth2/applications/@me`, { headers: { Authorization: `Bot ${env.DISCORD_TOKEN}` } });
       if (res.ok) {
-        const app = (await res.json()) as { owner?: { id: string }; team?: { members?: { user: { id: string } }[] } };
+        const app = (await res.json()) as { name?: string; owner?: { id: string }; team?: { members?: { user: { id: string } }[] } };
         const list = [app.owner?.id, ...(app.team?.members ?? []).map((m) => m.user.id)].filter((x): x is string => !!x);
-        ownerCache = { ids: list, at: Date.now() };
+        ownerCache = { ids: list, at: Date.now(), name: app.name };
       }
     } catch {
       /* 取れなければ設定値だけ */
@@ -196,7 +201,7 @@ export async function handleMe(ctx: Ctx): Promise<Response> {
       redirectUrl: `${origin}/api/auth/callback`,
       interactionsUrl: `${origin}/api/discord/interactions`,
       inviteUrl: env.DISCORD_CLIENT_ID ? inviteUrlFor(env.DISCORD_CLIENT_ID) : null,
-      appName: env.DISCORD_APP_NAME ?? null,
+      appName: currentAppName(env),
     },
   });
 }
