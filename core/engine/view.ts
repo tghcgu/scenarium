@@ -215,7 +215,7 @@ export function buildView(room: Room, me: Member, opts: ViewOptions): PlayView {
       voice: !!d.discord?.locVoice?.[l.id],
       occupants: showOthers
         ? d.members
-            .filter((m) => m.role !== 'spectator' && room.locationOf(m)?.id === l.id)
+            .filter((m) => m.role === 'player' && room.locationOf(m)?.id === l.id)
             .map((m) => ({ memberId: m.id, name: room.displayName(m), charId: m.charId, avatar: m.avatar }))
         : undefined,
     }));

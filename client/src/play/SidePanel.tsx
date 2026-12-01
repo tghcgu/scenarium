@@ -1,9 +1,9 @@
-// 右側のパネル：資料・キャラ・チャット・ログ・メモ
-import { useEffect, useMemo, useRef, useState } from 'react';
+// 資料・キャラ・ログ（PLは画面のボタンから、GMは右の欄から開く）
+import { useEffect, useRef, useState } from 'react';
 import type { ItemV, PlayView } from '../../../shared/protocol';
 import { ITEM_KIND_LABEL } from '../../../shared/scenario';
 import type { Act } from '../lib/room';
-import { cx, debounce, fmtClock } from '../lib/util';
+import { cx, fmtClock } from '../lib/util';
 import { Modal } from '../ui/Modal';
 import { RichText } from '../ui/RichText';
 import { charOf, memberName } from './Stage';
@@ -299,73 +299,6 @@ export function CharactersPanel({ view, act }: { view: PlayView; act: Act }) {
 }
 
 // ---------------------------------------------------------------- チャット
-export function ChatPanel({ view, act }: { view: PlayView; act: Act }) {
-  const [text, setText] = useState('');
-  const [to, setTo] = useState('');
-  const logRef = useRef<HTMLDivElement>(null);
-  const last = view.chat[view.chat.length - 1]?.id;
-  useEffect(() => {
-    const el = logRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [last]);
-  const others = view.members.filter((m) => m.id !== view.me.memberId && !m.virtual);
-  const label = (id: string) => {
-    const m = view.members.find((x) => x.id === id);
-    if (!m) return '？';
-    const ch = charOf(view, m.charId);
-    return ch ? `${ch.name}（${m.name}）` : m.role === 'gm' ? `${m.name}（GM）` : m.name;
-  };
-  return (
-    <div className="chat">
-      <div className="chat-log" ref={logRef}>
-        {view.chat.length === 0 && <div className="empty">メッセージはまだありません。声で話すのが基本ですが、メモや個別の連絡に使えます。</div>}
-        {view.chat.map((c) =>
-          c.kind === 'system' ? (
-            <div key={c.id} className="msg msg-system">
-              {c.text}
-            </div>
-          ) : (
-            <div key={c.id} className={cx('msg', c.kind === 'dice' && 'msg-dice', c.to && 'msg-dm')}>
-              <div className="msg-head">
-                <span className="msg-name" style={{ color: charOf(view, view.members.find((m) => m.id === c.from)?.charId)?.color }}>
-                  {c.from ? label(c.from) : 'システム'}
-                </span>
-                {c.to && <span className="small muted">→ {c.to.map(label).join('、')}</span>}
-                <span className="msg-time">{fmtClock(c.ts)}</span>
-              </div>
-              <div className="msg-text">{c.text}</div>
-            </div>
-          ),
-        )}
-      </div>
-      <form
-        className="chat-form"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (!text.trim()) return;
-          const r = await act({ t: 'chat', text, to: to ? [to] : undefined });
-          if (r.ok) setText('');
-        }}
-      >
-        <select className="select select-sm" value={to} onChange={(e) => setTo(e.target.value)}>
-          <option value="">全員へ</option>
-          {others.map((m) => (
-            <option key={m.id} value={m.id}>
-              {label(m.id)} だけに（個別）
-            </option>
-          ))}
-        </select>
-        <div className="row row-nowrap">
-          <input className="input grow" value={text} maxLength={1000} placeholder="メッセージ（2d6 でダイス）" onChange={(e) => setText(e.target.value)} />
-          <button className="btn btn-primary" type="submit">
-            送信
-          </button>
-        </div>
-      </form>
-    </div>
-  );
-}
-
 export function LogPanel({ view }: { view: PlayView }) {
   const logRef = useRef<HTMLDivElement>(null);
   const last = view.log[view.log.length - 1]?.id;
@@ -386,22 +319,3 @@ export function LogPanel({ view }: { view: PlayView }) {
   );
 }
 
-export function NotesPanel({ view, act }: { view: PlayView; act: Act }) {
-  const [text, setText] = useState(view.me.notes);
-  const save = useMemo(() => debounce((t: string) => void act({ t: 'notes', text: t }, { silent: true }), 800), [act]);
-  return (
-    <div>
-      <div className="side-h">自分だけのメモ（他の人には見えません）</div>
-      <textarea
-        className="textarea"
-        style={{ minHeight: 360 }}
-        value={text}
-        placeholder="気づいたこと、怪しい点、時系列など…"
-        onChange={(e) => {
-          setText(e.target.value);
-          save(e.target.value);
-        }}
-      />
-    </div>
-  );
-}

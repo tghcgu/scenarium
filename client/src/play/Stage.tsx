@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CharacterV, PlayView, ScriptLineV } from '../../../shared/protocol';
 import type { Act } from '../lib/room';
-import { copyText, cx, fmtTime } from '../lib/util';
+import { copyText, cx } from '../lib/util';
 import { Modal } from '../ui/Modal';
 import { RichText } from '../ui/RichText';
 import { toast } from '../ui/Toasts';
@@ -215,7 +215,7 @@ function Lobby({ view, act, inviteUrl }: { view: PlayView; act: Act; inviteUrl: 
         <>
           {!enough && (
             <div className="lobby-sub">
-              プレイヤーは {r.playersMin}〜{r.playersMax}人 のシナリオです（いま {players.length}人）
+              プレイヤーは {r.playersMin === r.playersMax ? r.playersMin : `${r.playersMin}〜${r.playersMax}`}人 のシナリオです（いま {players.length}人）
             </div>
           )}
           <div className="row" style={{ justifyContent: 'center' }}>
@@ -414,19 +414,11 @@ function VoteWindow({ view, act }: { view: PlayView; act: Act }) {
 }
 
 // ---------------------------------------------------------------- 自由（議論・待機）
-function FreeWindow({ view, now }: { view: PlayView; now: () => number }) {
-  const t = view.timer;
-  const [, tick] = useState(0);
-  useEffect(() => {
-    const i = setInterval(() => tick((x) => x + 1), 500);
-    return () => clearInterval(i);
-  }, []);
-  const left = t.running && t.endsAt ? t.endsAt - now() : (t.remaining ?? 0);
+function FreeWindow({ view }: { view: PlayView }) {
   return (
     <div className="stage-window">
       <div className="sw-head">
         <div className="sw-title">{view.phase?.name}</div>
-        {(t.running || t.remaining) && <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 900, fontSize: '4cqh' }}>{fmtTime(left)}</span>}
       </div>
       <div className="sw-body">
         <RichText text={view.phase?.body || '自由に話し合ってください。'} />
@@ -564,7 +556,7 @@ export function Stage({
           {ph?.kind === 'charSelect' && <CharSelectWindow view={view} act={act} />}
           {ph?.kind === 'handout' && <HandoutWindow view={view} />}
           {ph?.kind === 'vote' && view.vote && <VoteWindow view={view} act={act} />}
-          {ph?.kind === 'free' && <FreeWindow view={view} now={now} />}
+          {ph?.kind === 'free' && <FreeWindow view={view} />}
           {ph?.kind === 'explore' && <ExploreHud view={view} act={act} />}
           {(ph?.kind === 'board' || (ph?.kind === 'explore' && !view.location?.description)) && ph.body && captionHidden !== ph.id && (
             <div className="stage-caption" onClick={() => setCaptionHidden(ph.id)} title="クリックで隠す">
@@ -578,7 +570,7 @@ export function Stage({
               <EndCard view={view} />
               <div className="row" style={{ justifyContent: 'center' }}>
                 <button className="btn" onClick={() => setEndHidden(true)}>
-                  閉じて感想戦へ
+                  閉じる
                 </button>
                 {view.me.control && r.discord?.channels && (
                   <button

@@ -1,4 +1,4 @@
-// GM・進行役のパネル
+// GMのパネル
 import { type ReactNode, useEffect, useState } from 'react';
 import type { PlayView, Role, VarV } from '../../../shared/protocol';
 import { api } from '../lib/api';

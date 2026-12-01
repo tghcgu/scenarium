@@ -59,7 +59,7 @@ function JoinGate({ info, onJoined }: { info: RoomInfo; onJoined: () => void }) 
           <span className="badge">部屋 {info.code}</span>
           <span className="badge">{info.mode === 'gm' ? 'GMあり' : 'GMレス'}</span>
           <span className="badge">
-            {info.playersMin}〜{info.playersMax}人
+            {info.playersMin === info.playersMax ? info.playersMin : `${info.playersMin}〜${info.playersMax}`}人
           </span>
           <span className="badge">{info.status === 'lobby' ? '募集中' : info.status === 'playing' ? 'プレイ中' : '終了'}</span>
         </div>

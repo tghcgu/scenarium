@@ -1189,7 +1189,9 @@ export class Room {
     const start = ph.explore?.start ? this.locations().find((l) => l.id === ph.explore!.start) : undefined;
     const first = start ?? allowed[0];
     if (!first) return;
-    const targets = start ? this.d.members : this.d.members.filter((m) => !m.location || !allowed.some((l) => l.id === m.location));
+    // 場所に入るのはプレイヤーだけ（GM・観戦者は自由に見て回る）
+    const players = this.d.members.filter((m) => m.role === 'player');
+    const targets = start ? players : players.filter((m) => !m.location || !allowed.some((l) => l.id === m.location));
     this.moveMembers(targets, first.id);
   }
 
