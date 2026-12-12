@@ -48,7 +48,8 @@ function pushFx(d: RoomData, to: string[] | 'all', fx: InternalFx) {
   if (d.fx.length > 80) d.fx.splice(0, d.fx.length - 80);
 }
 
-function nextTick(d: RoomData): number | null {
+function nextTick(d: RoomData, room?: Room): number | null {
+  if (room) return room.nextDue();
   return d.status === 'playing' && d.timer.running && d.timer.endsAt ? d.timer.endsAt : null;
 }
 
@@ -88,7 +89,7 @@ export async function withRoom<T>(
       .bind(
         JSON.stringify(d),
         d.status,
-        nextTick(d),
+        nextTick(d, l.room),
         d.fxSeq ?? 0,
         d.discord?.guildId ?? null,
         d.discord?.channelId ?? null,
@@ -510,6 +511,10 @@ async function dispatch(ctx: Ctx, room: Room, rc: RoomContext, user: User, as: s
       return room.restart(self);
     case 'gm.settings':
       return room.gmSettings(self, a);
+    case 'gm.fire':
+      return room.gmFire(self, a.trigger);
+    case 'gm.handout':
+      return room.gmHandout(self, a.handout, a.to);
     case 'gm.discord': {
       if (!room.canControl(self)) throw new GameError('進行役だけが操作できます');
       if (!discordBotReady(env)) throw new GameError('Discord Botが設定されていません');

@@ -61,9 +61,31 @@ export function renderInline(text: string, resolve?: Resolver, keyBase = 'k'): R
   return out;
 }
 
+/** 台本と同じ書き方（[[太]] [[赤]]）を、表示用の書き方にそろえる */
+function normalize(text: string): string {
+  if (!text.includes('[[')) return text;
+  return text
+    .replace(/\[\[\/?太\]\]/g, '**')
+    .replace(/\[\[赤\]\]/g, '[赤]')
+    .replace(/\[\[\/赤\]\]/g, '[/赤]');
+}
+
 export function RichText({ text, className, inline, resolve }: { text?: string; className?: string; inline?: boolean; resolve?: Resolver }) {
   if (!text) return null;
-  if (inline) return <span className={className}>{renderInline(text, resolve)}</span>;
+  text = normalize(text);
+  if (inline) {
+    const parts = text.split('\n');
+    return (
+      <span className={className}>
+        {parts.map((l, i) => (
+          <Fragment key={i}>
+            {i > 0 && <br />}
+            {renderInline(l, resolve, `i${i}`)}
+          </Fragment>
+        ))}
+      </span>
+    );
+  }
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   const blocks: ReactNode[] = [];
   let para: string[] = [];
@@ -96,6 +118,13 @@ export function RichText({ text, className, inline, resolve }: { text?: string; 
     if (!line.trim()) {
       flushPara();
       flushList();
+      continue;
+    }
+    if ((m = /^([■□])\s*(.+)$/.exec(line.trim()))) {
+      flushPara();
+      flushList();
+      const k = `h${blocks.length}`;
+      blocks.push(m[1] === '■' ? <h3 key={k}>{renderInline(m[2], resolve, k)}</h3> : <h4 key={k}>{renderInline(m[2], resolve, k)}</h4>);
       continue;
     }
     if ((m = /^(#{1,3})\s+(.+)$/.exec(line))) {

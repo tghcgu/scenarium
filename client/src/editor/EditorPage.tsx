@@ -10,7 +10,7 @@ import { Modal } from '../ui/Modal';
 import { toast } from '../ui/Toasts';
 import { EdContext, type EditorCtx, type UpdateOpts } from './context';
 import { PhaseEditor } from './PhaseEditor';
-import { AssetsEditor, CharactersEditor, HudEditor, ItemsEditor, LocationsEditor, MetaEditor, VariablesEditor } from './sections';
+import { AssetsEditor, CharactersEditor, CutinsEditor, HandoutsEditor, HudEditor, ItemsEditor, LocationsEditor, MetaEditor, VariablesEditor } from './sections';
 
 type SaveState = 'saved' | 'dirty' | 'saving' | 'error';
 
@@ -36,7 +36,7 @@ function lint(sc: Scenario): Record<string, string[]> {
   const varIds = new Set(sc.variables.map((v) => v.id));
   for (const p of sc.phases) {
     const w: string[] = [];
-    if (p.kind === 'script') for (const e of compileScript(p.body ?? '', sc).errors) w.push(`台本${e.line}行目：${e.message}`);
+    if (p.kind === 'script') for (const e of compileScript(p.body ?? '', sc, p).errors) w.push(`台本${e.line}行目：${e.message}`);
     if (p.next.type === 'goto' && !phaseIds.has(p.next.phase)) w.push('次へ：移動先のフェーズが選ばれていません');
     if (p.next.type === 'branch') {
       if (!phaseIds.has(p.next.else)) w.push('分岐：「どれにも当てはまらない時」のフェーズが選ばれていません');
@@ -498,11 +498,13 @@ export function EditorPage({ id }: { id: string }) {
           <nav className="ed-nav">
             {navItem('meta', 'シナリオの設定')}
             {navItem('chars', 'キャラクター', sc.characters.length)}
+            {navItem('hos', 'HO（あとから配る）', (sc.handouts ?? []).length)}
             {navItem('items', '情報・アイテム', sc.items.length)}
             {navItem('locs', '場所', (sc.locations ?? []).length)}
             {navItem('hud', '共通ボタン')}
             {navItem('assets', '素材', sc.assets.length)}
             {navItem('vars', '変数・フラグ', sc.variables.length)}
+            {navItem('cutins', 'カットイン', (sc.cutins ?? []).length)}
             <div className="ed-nav-h">
               フェーズ（{sc.phases.length}）
               {totalWarn > 0 && (
@@ -592,6 +594,8 @@ export function EditorPage({ id }: { id: string }) {
             {section === 'hud' && <HudEditor />}
             {section === 'assets' && <AssetsEditor />}
             {section === 'vars' && <VariablesEditor />}
+            {section === 'hos' && <HandoutsEditor />}
+            {section === 'cutins' && <CutinsEditor />}
             {phaseId && (
               <>
                 {warnings[phaseId] && (

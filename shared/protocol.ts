@@ -38,6 +38,15 @@ export interface HandoutV {
   goals?: string;
 }
 
+/** あとから配るHO（見られる物だけ） */
+export interface HoV {
+  id: string;
+  name: string;
+  text: string;
+  charId?: string; // 持ち主
+  given: boolean; // 配られている（GMには配る前の物も見える）
+}
+
 export interface ItemV {
   id: string;
   name: string;
@@ -55,7 +64,9 @@ export interface ItemV {
 
 export interface ScriptLineV {
   n: number; // 表示順
-  kind: 'say' | 'narr' | 'heading';
+  /** stop：文字の窓を出さずに止まる（mode: 何もない画面・全画面の画像・真ん中の文字・タイトル） */
+  kind: 'say' | 'narr' | 'heading' | 'stop';
+  mode?: 'blank' | 'full' | 'center' | 'title';
   name?: string;
   charId?: string;
   color?: string;
@@ -75,7 +86,7 @@ export interface ChoiceV {
 export interface SpriteV {
   charId: string;
   image?: string;
-  pos: 'left' | 'center' | 'right';
+  pos: 'left' | 'center' | 'right' | 'auto';
 }
 
 export interface ScriptV {
@@ -84,6 +95,16 @@ export interface ScriptV {
   done: boolean;
   bg?: string;
   sprites: SpriteV[];
+  /** <会話:…> 話していなくても暗くしないキャラ（'*' = 全員） */
+  talk?: string[];
+  /** <画像名> で置いた画像（x, y は真ん中の位置%、scale は画面の幅に対する%） */
+  images?: { url: string; x: number; y: number; scale: number }[];
+  /** <スチル:…> */
+  still?: { url: string; fade?: boolean };
+  /** <全画面:…> */
+  full?: string;
+  /** <ウェイト:秒> この時刻（サーバーの時計）まで「次へ」を押せない */
+  waitUntil?: number;
   /** いま読む人。memberId があればその人だけが進められる。anyone なら誰でも */
   reader?: { kind: 'char' | 'narrator'; charId?: string; memberId?: string; name: string; anyone?: boolean; gm?: boolean };
   /** 何行目まで出たか（同時に「次へ」が押されても1行しか進まないように） */
@@ -218,6 +239,8 @@ export interface PlayView {
     accent?: string;
     font?: 'gothic' | 'mincho';
     textWindow?: 'dark' | 'light' | 'glass';
+    /** 文字送りの速さ（1文字のミリ秒。0 = 一度に全部） */
+    textSpeed?: number;
     playersMin: number;
     playersMax: number;
     revealAll: boolean;
@@ -242,6 +265,7 @@ export interface PlayView {
   members: MemberV[];
   characters: CharacterV[];
   handouts: HandoutV[];
+  hos: HoV[];
   items: ItemV[];
   phase?: PhaseV;
   phases?: { id: string; name: string; kind: PhaseKind; index: number }[];
@@ -264,6 +288,10 @@ export interface PlayView {
     guide?: string;
     vars: VarV[];
     items: ItemV[];
+    /** このフェーズの「時間・合図で動く処理」（GMが手で動かせる） */
+    triggers: { id: string; name: string; when: 'elapsed' | 'remaining' | 'cue'; seconds?: number; fired: boolean }[];
+    /** HO（配った相手） */
+    hos: { id: string; name: string; to: string[] | 'all' | null }[];
   };
 }
 
@@ -306,12 +334,17 @@ export type ClientAction =
   | { t: 'gm.restart' }
   | { t: 'gm.discord'; op: 'voice-main' | 'voice-private' | 'mute' | 'unmute' | 'setup' | 'cleanup' }
   | { t: 'gm.settings'; allowGuests?: boolean }
-  | { t: 'gm.discordLink'; guildId: string; channelId?: string; channels?: boolean };
+  | { t: 'gm.discordLink'; guildId: string; channelId?: string; channels?: boolean }
+  | { t: 'gm.fire'; trigger: string }
+  | { t: 'gm.handout'; handout: string; to: string };
 
 export type Ack<T = unknown> = { ok: true; data?: T } | { ok: false; error: string };
 
 export type FxEvent =
   | { kind: 'popup'; title?: string; text?: string; image?: string; item?: ItemV }
   | { kind: 'toast'; text: string; level?: 'info' | 'error' | 'success' }
-  | { kind: 'se'; url: string }
+  /** 効果音・ボイス。wait = 鳴り終わるまで「次へ」を押せない / voice = ボイスの流し方 / step = 鳴らした行 */
+  | { kind: 'se'; url: string; key?: string; wait?: boolean; voice?: 'block' | 'skip' | 'keep'; step?: number }
+  | { kind: 'sestop'; key: string | null }
+  | { kind: 'cutin'; style: 'band' | 'slash' | 'card' | 'center'; text: string; image?: string; color?: string; fg?: string; seconds?: number }
   | { kind: 'kicked' };

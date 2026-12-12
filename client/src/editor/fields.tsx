@@ -221,6 +221,38 @@ export function TargetSelect({ value, onChange, withPublic, withAll }: { value?:
   return <CharSelect value={value} onChange={onChange} extra={extra} playableOnly />;
 }
 
+export function HandoutSelect({ value, onChange, className }: { value?: string; onChange: (v: string) => void; className?: string }) {
+  const { sc } = useEd();
+  const list = sc.handouts ?? [];
+  return (
+    <select className={cx('select', className)} value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{list.length ? '（HOを選ぶ）' : '（「HO」でHOを作ってください）'}</option>
+      {list.map((h) => (
+        <option key={h.id} value={h.id}>
+          {h.name}
+        </option>
+      ))}
+      {value && !list.some((h) => h.id === value) && <option value={value}>（見つからない：{value}）</option>}
+    </select>
+  );
+}
+
+export function CutinSelect({ value, onChange, className }: { value?: string; onChange: (v: string) => void; className?: string }) {
+  const { sc } = useEd();
+  const list = sc.cutins ?? [];
+  return (
+    <select className={cx('select', className)} value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
+      <option value="">（型を使わず文字だけ）</option>
+      {list.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.name}
+        </option>
+      ))}
+      {value && !list.some((c) => c.id === value) && <option value={value}>（見つからない：{value}）</option>}
+    </select>
+  );
+}
+
 export function LocationSelect({ value, onChange, className, placeholder }: { value?: string; onChange: (v: string) => void; className?: string; placeholder?: string }) {
   const { sc } = useEd();
   const locs = sc.locations ?? [];

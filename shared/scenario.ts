@@ -10,11 +10,15 @@ export type Cmp = 'truthy' | 'falsy' | '==' | '!=' | '>' | '>=' | '<' | '<=';
 /** 条件。盤面のボタンの表示条件・分岐・台本の @if などで使う */
 export type Condition =
   | { op: 'var'; var: string; cmp?: Cmp; value?: VarValue; char?: string }
-  | { op: 'has'; item: string; char?: string } // char: 'any'(誰か) | 'actor'(押した人) | キャラID
+  | { op: 'has'; item: string; char?: string } // char: 'any'(誰か) | 'actor'(押した人・見ている人) | キャラID
   | { op: 'vote'; phase: string; option: string }
+  | { op: 'ballot'; phase: string; char: string; option: string } // そのキャラがその選択肢に投票した
   | { op: 'clicked'; element: string; char?: string }
   | { op: 'visited'; phase: string }
   | { op: 'at'; location: string; char?: string } // その場所にいる（char: 'actor' | キャラID）
+  | { op: 'mode'; mode: 'gm' | 'gmless' } // GMがいる部屋か
+  | { op: 'char'; char: string } // 押した人・見ている人がそのキャラ（GMと観戦者は常に当てはまる扱い）
+  | { op: 'hasHo'; handout: string; char?: string } // HOを受け取っている
   | { op: 'and'; conds: Condition[] }
   | { op: 'or'; conds: Condition[] }
   | { op: 'not'; cond: Condition };
@@ -36,7 +40,10 @@ export type Action =
   | { do: 'if'; cond: Condition; then: Action[]; else?: Action[] }
   | { do: 'timer'; op: 'start' | 'stop' | 'add'; seconds?: number }
   | { do: 'move'; location: string; who?: string } // 場所へ移動（who: 'actor' | 'all' | キャラID）
-  | { do: 'discord'; voice?: 'keep' | 'main' | 'private'; mute?: 'keep' | 'all' | 'none'; message?: string };
+  | { do: 'discord'; voice?: 'keep' | 'main' | 'private'; mute?: 'keep' | 'all' | 'none'; message?: string }
+  | { do: 'handout'; handout: string; to?: string } // HOを配る（to: 'owner'(持ち主) | 'all' | 'actor' | キャラID）
+  | { do: 'cutin'; cutin?: string; text?: string; image?: string; to?: string } // カットイン（型の名前か、文字だけ）
+  | { do: 'random'; var: string; kind: 'dice' | 'lottery'; sides?: number; items?: string[]; char?: string; show?: boolean }; // ダイス・くじ引き
 
 export type ActionType = Action['do'];
 
@@ -59,11 +66,47 @@ export interface Character {
   aliases?: string[]; // 台本で使う呼び名（「蒼司」「橘」など）
   color?: string;
   portrait?: string; // 立ち絵・アイコンの素材ID
+  face?: string; // 顔の小さい画像（無ければ立ち絵）
   sprites?: Sprite[];
   profile?: string; // 公開プロフィール
   handout?: string; // HO（本人だけが読める）
   goals?: string; // 目標（本人だけが読める）
   playable: boolean; // false = NPC
+  /** NPCのセリフを読むPL（キャラID）。GMがいる部屋ではGM */
+  reader?: string;
+}
+
+/** HO（ハンドアウト）。キャラの最初のHOとは別に、あとから配る物 */
+export interface Handout {
+  id: string;
+  name: string;
+  char?: string; // 持ち主（キャラID）。空 = 持ち主なし（配る時に相手を決める）
+  text: string;
+  atStart?: boolean; // ゲーム開始時に持ち主（いなければ全員）へ配る
+}
+
+/** カットインの型（台本の <カットイン:型の名前> や処理から出す） */
+export interface CutinTemplate {
+  id: string;
+  name: string;
+  style: 'band' | 'slash' | 'card' | 'center';
+  text?: string; // {キャラ名} {セリフ} {文字} が使える
+  image?: string;
+  se?: string;
+  color?: string; // 帯の色
+  fg?: string; // 文字の色
+  seconds?: number; // 表示する秒数（既定 2）
+}
+
+/** 時間で動く処理（「残り5分のお知らせ」など）。フェーズに入るたびに1回ずつ動く */
+export interface PhaseTrigger {
+  id: string;
+  name: string; // 台本の <CUE:名前> でも動かせる
+  /** いつ動くか：フェーズが始まってからの秒数 / タイマーの残り秒数 / 台本の合図だけ */
+  when: 'elapsed' | 'remaining' | 'cue';
+  seconds?: number;
+  cond?: Condition | null;
+  actions: Action[];
 }
 
 export type ItemKind = 'info' | 'item' | 'material';
@@ -236,6 +279,8 @@ export interface Phase {
   onEnter?: Action[];
   onExit?: Action[];
   discord?: PhaseDiscord;
+  /** 時間で動く処理・台本の合図（<CUE:名前>）で動く処理 */
+  triggers?: PhaseTrigger[];
 }
 
 export interface ScenarioMeta {
@@ -257,6 +302,14 @@ export interface ScenarioLook {
   accent?: string;
   font?: 'gothic' | 'mincho';
   textWindow?: 'dark' | 'light' | 'glass';
+  /** 読み合わせの「次へ」の区切り：1行ごと（以前の書き方）／空行まで（段落ごと）。未設定は1行ごと */
+  textUnit?: 'line' | 'paragraph';
+  /** セリフを言ったキャラの立ち絵を自動で出す */
+  autoSprite?: boolean;
+  /** 同時に出す立ち絵の数（自動で出す時。1〜8） */
+  maxSprites?: number;
+  /** 文字送りの速さ（1文字のミリ秒。0 = 一度に全部） */
+  textSpeed?: number;
 }
 
 export interface Scenario {
@@ -273,6 +326,10 @@ export interface Scenario {
   locations?: Location[];
   /** 全フェーズ共通の画面（資料・設定などのボタン）。無ければ defaultHud() */
   hud?: Screen;
+  /** あとから配るHO（キャラの最初のHOとは別） */
+  handouts?: Handout[];
+  /** カットインの型 */
+  cutins?: CutinTemplate[];
 }
 
 // =====================================================================
@@ -407,7 +464,7 @@ export function createPhase(kind: PhaseKind, name?: string): Phase {
   };
   switch (kind) {
     case 'script':
-      return { ...base, advance: 'gm', body: 'ナレーション「ここに台本を書きます」\n\n@選択肢 全員\n* 次へ進む\n@選択肢終わり' };
+      return { ...base, advance: 'gm', body: 'ここに台本を書きます。地の文はそのまま書きます。\n\nナレーション「セリフは キャラ名「……」 の形で書きます」\n\n空行で区切ったまとまりが、1回の「次へ」です。' };
     case 'charSelect':
       return { ...base, advance: 'auto', body: '演じるキャラクターを選んでください。' };
     case 'handout':
@@ -477,7 +534,7 @@ export function createScenario(id: string, title: string, template: ScenarioTemp
     id,
     updatedAt: Date.now(),
     meta: { title, playersMin: 3, playersMax: 4, durationMin: 90, gmMode: 'both', description: '' },
-    look: { accent: '#7c5cff', font: 'gothic', textWindow: 'dark' },
+    look: { accent: '#c8a03c', font: 'gothic', textWindow: 'dark', textUnit: 'paragraph', autoSprite: true, maxSprites: 4 },
     assets: [],
     characters: [],
     items: [],

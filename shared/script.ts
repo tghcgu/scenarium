@@ -1,11 +1,20 @@
 // =====================================================================
 // 読み合わせ（ADV）台本の記法 → 実行用の命令列に変換する
 // エディターのプレビューとサーバーの実行で同じものを使う
+//
+// 2つの書き方が使える（混ぜてもよい）
+//   ・@コマンド（例: @背景 教室 / @BGM 放課後 / @立ち絵 成瀬 左）
+//   ・<タグ>（例: <背景:教室> <BGM:放課後> <登場:成瀬> <SE:チャイム|待つ>）
+// 「次へ」の区切りは、シナリオの設定で 1行ごと か 空行まで（段落ごと） を選ぶ
 // =====================================================================
-import type { Action, Cmp, Condition, Scenario, VarValue } from './scenario';
+import type { Action, Cmp, Condition, PhaseTrigger, Scenario, VarValue } from './scenario';
 import { findAsset, findCharacter, findRef, normalizeName } from './scenario';
 
-export type SpritePos = 'left' | 'center' | 'right';
+export type SpritePos = 'left' | 'center' | 'right' | 'auto';
+/** 文字の窓を出さずに止まる場面：何もない画面 / 全画面の画像 / 真ん中の大きな文字 / タイトル */
+export type StopKind = 'blank' | 'full' | 'center' | 'title';
+/** ボイスの流し方：終わるまで次へ進めない（終わったら自動で次へ）／途中で次へ進める／流し続ける */
+export type VoiceMode = 'block' | 'skip' | 'keep';
 
 export interface ChoiceOption {
   label: string;
@@ -17,20 +26,33 @@ export interface ChoiceOption {
 export type ChooserSpec = { mode: 'anyone' } | { mode: 'gm' } | { mode: 'vote' } | { mode: 'char'; char: string };
 
 export type ScriptOp =
-  | { k: 'say'; line: number; name: string; char?: string; text: string }
+  | { k: 'say'; line: number; name: string; char?: string; text: string; expr?: string }
   | { k: 'narr'; line: number; text: string }
   | { k: 'heading'; line: number; text: string }
+  | { k: 'stop'; line: number; mode: StopKind; text?: string }
   | { k: 'page'; line: number }
   | { k: 'bg'; line: number; asset: string | null }
   | { k: 'bgm'; line: number; asset: string | null }
-  | { k: 'se'; line: number; asset: string }
+  | { k: 'se'; line: number; asset: string; wait?: boolean; voice?: VoiceMode }
+  | { k: 'sestop'; line: number; asset: string | null }
   | { k: 'show'; line: number; char: string; asset?: string; pos: SpritePos }
   | { k: 'hide'; line: number; char: string }
+  | { k: 'talk'; line: number; chars: string[] | '*'; on: boolean }
+  | { k: 'img'; line: number; asset: string; x?: number; y?: number; scale?: number }
+  | { k: 'imgOff'; line: number; asset: string }
+  | { k: 'full'; line: number; asset: string | null }
+  | { k: 'still'; line: number; asset: string | null; fade?: boolean }
+  | { k: 'wait'; line: number; seconds: number }
+  | { k: 'ctrl'; line: number; who: string; temp?: boolean } // 'default' | キャラID
+  | { k: 'cue'; line: number; name: string }
+  | { k: 'cutin'; line: number; name: string; text?: string }
   | { k: 'act'; line: number; action: Action }
   | { k: 'choice'; line: number; who: ChooserSpec; prompt?: string; options: ChoiceOption[] }
   | { k: 'jmpIfNot'; line: number; cond: Condition; to: number }
   | { k: 'jmp'; line: number; to: number }
   | { k: 'reader'; line: number; who: string }; // 'anyone' | 'gm' | 'default' | 'char:<キャラID>'
+
+export type DisplayOp = Extract<ScriptOp, { k: 'say' | 'narr' | 'heading' | 'stop' }>;
 
 export interface ScriptError {
   line: number;
@@ -42,10 +64,11 @@ export interface ScriptProgram {
   errors: ScriptError[];
 }
 
-export type ScriptContext = Pick<Scenario, 'characters' | 'items' | 'variables' | 'assets' | 'phases' | 'locations'>;
+export type ScriptContext = Pick<Scenario, 'characters' | 'items' | 'variables' | 'assets' | 'phases' | 'locations'> &
+  Partial<Pick<Scenario, 'look' | 'handouts' | 'cutins'>>;
 
-export function isDisplayOp(op: ScriptOp): op is Extract<ScriptOp, { k: 'say' | 'narr' | 'heading' }> {
-  return op.k === 'say' || op.k === 'narr' || op.k === 'heading';
+export function isDisplayOp(op: ScriptOp): op is DisplayOp {
+  return op.k === 'say' || op.k === 'narr' || op.k === 'heading' || op.k === 'stop';
 }
 
 const NARRATOR_NAMES = ['ナレーション', 'ナレーター', 'na', 'n', '地の文', 'gm', 'ｇｍ'];
@@ -80,17 +103,20 @@ const CMD_ALIASES: Record<string, string> = {
   discord: 'discordmsg', discord通知: 'discordmsg', 通知: 'discordmsg',
   move: 'move', 移動: 'move', 場所移動: 'move',
   reader: 'reader', 読み手: 'reader', 読む人: 'reader', 進める人: 'reader',
+  ho: 'ho', ho配布: 'ho',
+  cutin: 'cutin', カットイン: 'cutin',
 };
 
 const POS_WORDS: Record<string, SpritePos> = {
   left: 'left', 左: 'left',
   center: 'center', 中央: 'center', 中: 'center', 真ん中: 'center',
   right: 'right', 右: 'right',
+  auto: 'auto', 自動: 'auto',
 };
 
 const PUBLIC_WORDS = ['全員', '公開', 'public', 'all', 'みんな'];
 const ALL_WORDS = ['全員', '全', 'all', '*', 'みんな'];
-const NONE_WORDS = ['なし', 'none', '消す', 'clear', 'stop', '停止', 'off'];
+const NONE_WORDS = ['なし', 'none', '消す', 'clear', 'stop', '停止', 'off', '解除'];
 
 function parseValue(raw: string): VarValue {
   const s = raw.trim().replace(/^["'「](.*)["'」]$/, '$1');
@@ -107,6 +133,7 @@ interface Compiler {
   ops: ScriptOp[];
   errors: ScriptError[];
   line: number;
+  triggers: PhaseTrigger[];
 }
 
 function err(c: Compiler, message: string) {
@@ -116,7 +143,7 @@ function err(c: Compiler, message: string) {
 function resolveVar(c: Compiler, ref: string): string {
   const v = findRef(c.ctx.variables, ref.trim());
   if (!v) {
-    err(c, `変数「${ref.trim()}」が見つかりません（変数タブで作成してください）`);
+    err(c, `変数「${ref.trim()}」が見つかりません（変数・フラグで作成してください）`);
     return ref.trim();
   }
   return v.id;
@@ -131,6 +158,15 @@ function resolveItem(c: Compiler, ref: string): string {
   return it.id;
 }
 
+function resolveHandout(c: Compiler, ref: string): string {
+  const ho = findRef(c.ctx.handouts ?? [], ref.trim());
+  if (!ho) {
+    err(c, `HO「${ref.trim()}」が見つかりません（HOで作成してください）`);
+    return ref.trim();
+  }
+  return ho.id;
+}
+
 function resolvePhase(c: Compiler, ref: string): string {
   const ph = findRef(c.ctx.phases, ref.trim());
   if (!ph) {
@@ -143,7 +179,7 @@ function resolvePhase(c: Compiler, ref: string): string {
 function resolveLocation(c: Compiler, ref: string): string {
   const l = findRef(c.ctx.locations ?? [], ref.trim());
   if (!l) {
-    err(c, `場所「${ref.trim()}」が見つかりません（場所タブで作成してください）`);
+    err(c, `場所「${ref.trim()}」が見つかりません（場所で作成してください）`);
     return ref.trim();
   }
   return l.id;
@@ -152,11 +188,17 @@ function resolveLocation(c: Compiler, ref: string): string {
 function resolveAsset(c: Compiler, ref: string, kind: 'image' | 'audio'): string {
   const a = findAsset(c.ctx.assets, ref.trim());
   if (!a) {
-    err(c, `素材「${ref.trim()}」が見つかりません（素材タブでアップロードしてください）`);
+    err(c, `素材「${ref.trim()}」が見つかりません（素材でアップロードしてください）`);
     return ref.trim();
   }
   if (a.kind !== kind) err(c, `素材「${a.name}」は${kind === 'image' ? '画像' : '音声'}ではありません`);
   return a.id;
+}
+
+function resolveCharId(c: Compiler, ref: string): string | undefined {
+  const ch = findCharacter(c.ctx.characters, ref.trim());
+  if (!ch) err(c, `キャラクター「${ref.trim()}」が見つかりません`);
+  return ch?.id;
 }
 
 function resolveTarget(c: Compiler, ref: string | undefined): string {
@@ -186,6 +228,24 @@ function parseAnd(c: Compiler, expr: string): Condition {
   return parseAtom(c, expr);
 }
 
+function voteOptionId(c: Compiler, phaseId: string, optRef: string): string {
+  const phase = c.ctx.phases.find((p) => p.id === phaseId);
+  if (phase?.vote) {
+    if (phase.vote.options === 'characters') {
+      const ch = findCharacter(c.ctx.characters, optRef);
+      if (ch) return ch.id;
+      err(c, `投票の選択肢「${optRef}」（キャラクター）が見つかりません`);
+    } else {
+      const o = findRef(phase.vote.options.map((x) => ({ id: x.id, name: x.label })), optRef);
+      if (o) return o.id;
+      err(c, `投票の選択肢「${optRef}」が見つかりません`);
+    }
+  } else if (phase) {
+    err(c, `フェーズ「${phase.name}」は投票フェーズではありません`);
+  }
+  return optRef;
+}
+
 function parseAtom(c: Compiler, raw: string): Condition {
   const s = raw.trim();
   if (!s) {
@@ -211,23 +271,7 @@ function parseAtom(c: Compiler, raw: string): Condition {
   m = /^(?:vote|投票)\s*[:：]\s*(.+?)\s*(?:==|=|＝)\s*(.+)$/i.exec(s);
   if (m) {
     const phaseId = resolvePhase(c, m[1]);
-    const phase = c.ctx.phases.find((p) => p.id === phaseId);
-    const optRef = m[2].trim();
-    let option = optRef;
-    if (phase?.vote) {
-      if (phase.vote.options === 'characters') {
-        const ch = findCharacter(c.ctx.characters, optRef);
-        if (ch) option = ch.id;
-        else err(c, `投票の選択肢「${optRef}」（キャラクター）が見つかりません`);
-      } else {
-        const o = findRef(phase.vote.options.map((x) => ({ id: x.id, name: x.label })), optRef);
-        if (o) option = o.id;
-        else err(c, `投票の選択肢「${optRef}」が見つかりません`);
-      }
-    } else if (phase) {
-      err(c, `フェーズ「${phase.name}」は投票フェーズではありません`);
-    }
-    return { op: 'vote', phase: phaseId, option };
+    return { op: 'vote', phase: phaseId, option: voteOptionId(c, phaseId, m[2].trim()) };
   }
 
   m = /^(?:at|場所|居場所)\s*[:：]\s*(.+)$/i.exec(s);
@@ -248,6 +292,10 @@ function parseAtom(c: Compiler, raw: string): Condition {
   m = /^(?:clicked|押した|クリック済み)\s*[:：]\s*(.+)$/i.exec(s);
   if (m) return { op: 'clicked', element: m[1].trim(), char: 'any' };
 
+  const n = normalizeName(s);
+  if (n === 'gm' || n === 'gmあり') return { op: 'mode', mode: 'gm' };
+  if (n === 'no-gm' || n === 'gmなし' || n === 'gmレス') return { op: 'mode', mode: 'gmless' };
+
   m = /^(.+?)\s*(==|!=|>=|<=|=|>|<|＝|≠|≧|≦|＞|＜)\s*(.+)$/.exec(s);
   if (m) {
     const cmpMap: Record<string, Cmp> = {
@@ -256,6 +304,114 @@ function parseAtom(c: Compiler, raw: string): Condition {
     return { op: 'var', var: resolveVar(c, m[1]), cmp: cmpMap[m[2]] ?? '==', value: parseValue(m[3]) };
   }
   return { op: 'var', var: resolveVar(c, s), cmp: 'truthy' };
+}
+
+/** ; や | で区切る（かっこの中は区切らない） */
+function splitTop(s: string, sep: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let cur = '';
+  for (const ch of s) {
+    if (ch === '(' || ch === '（') depth++;
+    else if (ch === ')' || ch === '）') depth--;
+    if (ch === sep && depth === 0) {
+      out.push(cur);
+      cur = '';
+    } else cur += ch;
+  }
+  out.push(cur);
+  return out.map((x) => x.trim()).filter(Boolean);
+}
+
+/**
+ * 本文の [[if:条件]] の条件。次の形が使える
+ *   gm / no-gm / flag:名前>=1 / vote:投票フェーズ:1=選択肢 / ballot:投票フェーズ:キャラ=選択肢
+ *   clue:情報@キャラ（@me = 見ている人、=0 で持っていない）/ ho:HO名@キャラ / pc:キャラ / not-pc:キャラ
+ *   all;条件;条件 / any;条件;条件 / all(条件|条件) / any(条件|条件)
+ *   それ以外は @もし と同じ書き方（調査ポイント >= 2 / 所持:鍵 など）
+ */
+export function parseTextCondition(c: Compiler, raw: string): Condition {
+  const s = raw.trim().normalize('NFKC');
+  let m = /^(all|any)\s*;(.*)$/i.exec(s);
+  if (m) {
+    const conds = splitTop(m[2], ';').map((x) => parseTextCondition(c, x));
+    return { op: m[1].toLowerCase() === 'all' ? 'and' : 'or', conds };
+  }
+  m = /^(all|any)\s*\((.*)\)$/i.exec(s);
+  if (m) {
+    const conds = splitTop(m[2], '|').map((x) => parseTextCondition(c, x));
+    return { op: m[1].toLowerCase() === 'all' ? 'and' : 'or', conds };
+  }
+  const low = s.toLowerCase();
+  if (low === 'gm') return { op: 'mode', mode: 'gm' };
+  if (low === 'no-gm' || low === 'nogm') return { op: 'mode', mode: 'gmless' };
+  m = /^flag\s*:\s*(.+?)\s*(>=|<=|!=|==|=|>|<)\s*(.+)$/i.exec(s);
+  if (m) {
+    const cmp = ({ '>=': '>=', '<=': '<=', '!=': '!=', '==': '==', '=': '==', '>': '>', '<': '<' } as Record<string, Cmp>)[m[2]];
+    return { op: 'var', var: resolveVar(c, m[1]), cmp, value: parseValue(m[3]) };
+  }
+  m = /^(?:flag|変数)\s*:\s*(.+)$/i.exec(s);
+  if (m) return { op: 'var', var: resolveVar(c, m[1]), cmp: 'truthy' };
+  m = /^vote\s*:\s*(.+?)\s*:\s*(\d+)\s*=\s*(.+)$/i.exec(s);
+  if (m) {
+    if (m[2] !== '1') err(c, '投票の条件は1位（:1=）だけ使えます');
+    const phaseId = resolvePhase(c, m[1]);
+    return { op: 'vote', phase: phaseId, option: voteOptionId(c, phaseId, m[3].trim()) };
+  }
+  m = /^ballot\s*:\s*(.+?)\s*:\s*(.+?)\s*=\s*(.+)$/i.exec(s);
+  if (m) {
+    const phaseId = resolvePhase(c, m[1]);
+    return { op: 'ballot', phase: phaseId, char: resolveCharId(c, m[2]) ?? m[2], option: voteOptionId(c, phaseId, m[3].trim()) };
+  }
+  m = /^(clue|ho)\s*:\s*(.+?)(?:\s*@\s*(.+?))?(?:\s*=\s*([01]))?$/i.exec(s);
+  if (m) {
+    const who = m[3]?.trim();
+    let char: string | undefined;
+    if (!who) char = m[1].toLowerCase() === 'clue' ? 'any' : undefined;
+    else if (who.toLowerCase() === 'me') char = 'actor';
+    else char = resolveCharId(c, who) ?? who;
+    const cond: Condition =
+      m[1].toLowerCase() === 'clue' ? { op: 'has', item: resolveItem(c, m[2]), char } : { op: 'hasHo', handout: resolveHandout(c, m[2]), char };
+    return m[4] === '0' ? { op: 'not', cond } : cond;
+  }
+  m = /^(not-pc|pc)\s*:\s*(.+)$/i.exec(s);
+  if (m) {
+    const chars = m[2].split(/[,、]/).map((x) => x.trim()).filter(Boolean);
+    const conds: Condition[] = chars.map((x) => ({ op: 'char', char: resolveCharId(c, x) ?? x }));
+    const any: Condition = conds.length === 1 ? conds[0] : { op: 'or', conds };
+    return m[1].toLowerCase() === 'not-pc' ? { op: 'not', cond: any } : any;
+  }
+  return parseCondition(c, raw);
+}
+
+/** 条件の文字列を、エラーと一緒に変換する（本文の [[if:…]] をサーバーで判定する時に使う） */
+export function compileCondition(expr: string, ctx: ScriptContext): { cond: Condition; errors: string[] } {
+  const c: Compiler = { ctx, ops: [], errors: [], line: 0, triggers: [] };
+  const cond = parseTextCondition(c, expr);
+  return { cond, errors: c.errors.map((e) => e.message) };
+}
+
+/** 見ている人によって結果が変わる条件か（変わらない物は台本の分岐にできる） */
+export function conditionUsesViewer(cond: Condition, ctx: Pick<Scenario, 'variables'>): boolean {
+  switch (cond.op) {
+    case 'char':
+      return true;
+    case 'has':
+    case 'hasHo':
+    case 'at':
+      return cond.char === 'actor' || (cond.op === 'at' && !cond.char);
+    case 'var': {
+      const v = ctx.variables.find((x) => x.id === cond.var);
+      return !!v?.perCharacter && (!cond.char || cond.char === 'actor');
+    }
+    case 'and':
+    case 'or':
+      return cond.conds.some((x) => conditionUsesViewer(x, ctx));
+    case 'not':
+      return conditionUsesViewer(cond.cond, ctx);
+    default:
+      return false;
+  }
 }
 
 // ---------------------------------------------------------------------
@@ -278,6 +434,16 @@ function parseActionCommand(c: Compiler, cmd: string, rest: string): Action | nu
         return null;
       }
       return { do: 'give', item: resolveItem(c, itemRef), to: resolveTarget(c, targetRef) };
+    }
+    case 'ho': {
+      const [hoRef, targetRef] = rest.split(/\s*(?:→|->|=>|[|｜])\s*/);
+      if (!hoRef?.trim()) {
+        err(c, '@HO配布 にはHOの名前が必要です');
+        return null;
+      }
+      const a: Action = { do: 'handout', handout: resolveHandout(c, hoRef) };
+      if (targetRef?.trim()) a.to = ALL_WORDS.includes(normalizeName(targetRef)) ? 'all' : (resolveCharId(c, targetRef) ?? 'owner');
+      return a;
     }
     case 'take':
       return { do: 'take', item: resolveItem(c, rest) };
@@ -365,8 +531,19 @@ function parseActionCommand(c: Compiler, cmd: string, rest: string): Action | nu
       }
       return a;
     }
+    case 'cutin': {
+      const [name, text] = rest.split(/\s*[|｜]\s*/);
+      return cutinAction(c, name ?? '', text);
+    }
   }
   return null;
+}
+
+function cutinAction(c: Compiler, name: string, text?: string): Action {
+  const tpl = findRef(c.ctx.cutins ?? [], name.trim());
+  if (tpl) return { do: 'cutin', cutin: tpl.id, text: text?.trim() || undefined };
+  // 型が無い時は、書いた文字をそのまま帯で出す
+  return { do: 'cutin', text: (text ?? name).trim() };
 }
 
 export function parseDuration(s: string): number | null {
@@ -381,28 +558,421 @@ export function parseDuration(s: string): number | null {
 }
 
 // ---------------------------------------------------------------------
+// <タグ>
+// ---------------------------------------------------------------------
+const TAG_RE = /[<＜]([^<>＜＞\n]{1,300})[>＞]/g;
+
+interface TagResult {
+  ops: ScriptOp[];
+  /** 文字の窓を出さずに止まる（1行に単独で書く物） */
+  stop?: boolean;
+  /** <空行>：同じ「次へ」の中の空行 */
+  blankLine?: boolean;
+  /** <全画面:…> は単独なら止まる */
+  fullOnly?: boolean;
+}
+
+function tagTarget(c: Compiler, ref: string | undefined): { all?: boolean; char?: string } {
+  const r = ref?.trim();
+  if (!r) return {};
+  if (ALL_WORDS.includes(normalizeName(r))) return { all: true };
+  const id = resolveCharId(c, r);
+  return id ? { char: id } : {};
+}
+
+function stripSuffix(s: string, suffixes: string[]): string | null {
+  for (const suf of suffixes) if (s.endsWith(suf)) return s.slice(0, -suf.length).trim();
+  return null;
+}
+
+/** <…> の中身を命令にする。知らない物は null（画像の名前でもない） */
+function parseTag(c: Compiler, rawInner: string): TagResult | null {
+  const inner = rawInner.trim().replace(/：/g, ':').replace(/｜/g, '|');
+  const L = c.line;
+  const colon = inner.indexOf(':');
+  const headRaw = colon >= 0 ? inner.slice(0, colon) : inner.split('|')[0];
+  const head = headRaw.trim().normalize('NFKC').toLowerCase();
+  const argStr = colon >= 0 ? inner.slice(colon + 1) : '';
+  const args = argStr.split('|').map((x) => x.trim());
+  const a0 = args[0] ?? '';
+
+  switch (head) {
+    case 'bgm':
+      if (!a0 || NONE_WORDS.includes(normalizeName(a0))) return { ops: [{ k: 'bgm', line: L, asset: null }] };
+      return { ops: [{ k: 'bgm', line: L, asset: resolveAsset(c, a0, 'audio') }] };
+    case 'bgm停止':
+      return { ops: [{ k: 'bgm', line: L, asset: null }] };
+    case 'se': {
+      const legacyStop = stripSuffix(a0, ['停止']);
+      if (legacyStop !== null && !findAsset(c.ctx.assets, a0)) return { ops: [{ k: 'sestop', line: L, asset: legacyStop ? resolveAsset(c, legacyStop, 'audio') : null }] };
+      if (!a0) {
+        err(c, '<SE:…> には音の名前が必要です');
+        return { ops: [] };
+      }
+      return { ops: [{ k: 'se', line: L, asset: resolveAsset(c, a0, 'audio'), wait: args.slice(1).some((x) => normalizeName(x) === '待つ') || undefined }] };
+    }
+    case 'se停止':
+      return { ops: [{ k: 'sestop', line: L, asset: a0 ? resolveAsset(c, a0, 'audio') : null }] };
+    case 'ボイス':
+    case 'voice': {
+      if (!a0) {
+        err(c, '<ボイス:…> には音の名前が必要です');
+        return { ops: [] };
+      }
+      const opt = normalizeName(args[1] ?? '');
+      const voice: VoiceMode = opt === '途中で次へ' ? 'skip' : opt === '流し続ける' ? 'keep' : 'block';
+      return { ops: [{ k: 'se', line: L, asset: resolveAsset(c, a0, 'audio'), voice }] };
+    }
+    case 'ナレーション':
+      if (!a0) break;
+      return { ops: [{ k: 'se', line: L, asset: resolveAsset(c, a0, 'audio'), voice: 'keep' }] };
+    case '登場': {
+      if (!a0) {
+        err(c, '<登場:…> にはキャラクター名が必要です');
+        return { ops: [] };
+      }
+      const ops: ScriptOp[] = [];
+      for (const name of args) {
+        const id = resolveCharId(c, name);
+        if (id) ops.push({ k: 'show', line: L, char: id, pos: 'auto' });
+      }
+      return { ops };
+    }
+    case '立ち絵': {
+      if (normalizeName(a0) === '全消去' || normalizeName(a0) === '全員削除') return { ops: [{ k: 'hide', line: L, char: '*' }] };
+      const name = stripSuffix(a0, ['削除', '非表示', '消去']);
+      if (name === null) {
+        err(c, '<立ち絵:キャラ名削除> か <立ち絵:全消去> の形で書きます（出す時は <登場:キャラ名>）');
+        return { ops: [] };
+      }
+      const id = resolveCharId(c, name);
+      return { ops: id ? [{ k: 'hide', line: L, char: id }] : [] };
+    }
+    case '会話':
+    case '会話終わり': {
+      const on = head === '会話';
+      if (!a0 || normalizeName(a0) === '全員') return { ops: [{ k: 'talk', line: L, chars: '*', on }] };
+      const chars = args.map((x) => resolveCharId(c, x)).filter((x): x is string => !!x);
+      return { ops: [{ k: 'talk', line: L, chars, on }] };
+    }
+    case '全画面': {
+      const name = a0 === '解除' ? '' : stripSuffix(a0, ['削除', '解除', '非表示']);
+      if (name !== null) return { ops: [{ k: 'full', line: L, asset: null }] };
+      if (!a0) {
+        err(c, '<全画面:…> には画像の名前が必要です');
+        return { ops: [] };
+      }
+      return { ops: [{ k: 'full', line: L, asset: resolveAsset(c, a0, 'image') }], fullOnly: true };
+    }
+    case 'タイトル演出':
+      return { ops: [{ k: 'stop', line: L, mode: 'title' }], stop: true };
+    case 'スチル': {
+      const fade = args.slice(1).some((x) => normalizeName(x) === 'ふわっ');
+      const name = a0 === '解除' ? '' : stripSuffix(a0, ['削除', '解除', '非表示']);
+      if (name !== null) return { ops: [{ k: 'still', line: L, asset: null, fade: fade || undefined }] };
+      if (!a0) {
+        err(c, '<スチル:…> には画像の名前が必要です');
+        return { ops: [] };
+      }
+      return { ops: [{ k: 'still', line: L, asset: resolveAsset(c, a0, 'image'), fade: fade || undefined }] };
+    }
+    case '背景':
+      if (!a0 || NONE_WORDS.includes(normalizeName(a0))) return { ops: [{ k: 'bg', line: L, asset: null }] };
+      return { ops: [{ k: 'bg', line: L, asset: resolveAsset(c, a0, 'image') }] };
+    case 'カットイン': {
+      if (!a0) {
+        err(c, '<カットイン:型の名前> の形で書きます');
+        return { ops: [] };
+      }
+      return { ops: [{ k: 'cutin', line: L, name: a0, text: args[1] || undefined }] };
+    }
+    case '空白':
+    case '待機':
+      return { ops: [{ k: 'stop', line: L, mode: 'blank' }], stop: true };
+    case 'ウェイト':
+    case 'wait': {
+      const sec = Number(a0.normalize('NFKC').replace(/秒$/, ''));
+      if (!Number.isFinite(sec) || sec < 0) {
+        err(c, `<ウェイト:秒> の秒数「${a0}」が読めません`);
+        return { ops: [] };
+      }
+      return { ops: [{ k: 'wait', line: L, seconds: Math.min(sec, 600) }] };
+    }
+    case '進行担当':
+    case '進行担当一時': {
+      const temp = head === '進行担当一時';
+      const n = normalizeName(a0);
+      if (!temp && (['戻す', 'もどす', 'default', 'なし', '解除'].includes(n) || !a0)) return { ops: [{ k: 'ctrl', line: L, who: 'default' }] };
+      const id = resolveCharId(c, a0);
+      return { ops: id ? [{ k: 'ctrl', line: L, who: id, temp: temp || undefined }] : [] };
+    }
+    case 'ho配布': {
+      if (!a0) {
+        err(c, '<HO配布:HO名> の形で書きます');
+        return { ops: [] };
+      }
+      const t = tagTarget(c, args[1]);
+      const action: Action = { do: 'handout', handout: resolveHandout(c, a0) };
+      if (t.all) action.to = 'all';
+      else if (t.char) action.to = t.char;
+      return { ops: [{ k: 'act', line: L, action }] };
+    }
+    case '情報・アイテム配布':
+    case '情報配布':
+    case 'アイテム配布':
+    case '手がかり配布': {
+      if (!a0) {
+        err(c, '<情報・アイテム配布:名前> の形で書きます');
+        return { ops: [] };
+      }
+      const t = tagTarget(c, args[1]);
+      return { ops: [{ k: 'act', line: L, action: { do: 'give', item: resolveItem(c, a0), to: t.char ?? 'public' } }] };
+    }
+    case 'トークン':
+    case 'フラグ': {
+      const m = /^(.+?)\s*([+\-=＋－＝])\s*(-?\d+(?:\.\d+)?)$/.exec(a0.normalize('NFKC'));
+      if (!m) {
+        err(c, `<トークン:名前+1> の形で書きます（「${a0}」）`);
+        return { ops: [] };
+      }
+      const varId = resolveVar(c, m[1]);
+      const v = c.ctx.variables.find((x) => x.id === varId);
+      const t = tagTarget(c, args[1]);
+      const num = Number(m[3]);
+      let char: string | undefined;
+      if (v?.perCharacter) {
+        if (t.all) char = 'all';
+        else if (t.char) char = t.char;
+        else err(c, `「${v.name}」はキャラごとの値です。<トークン:${m[1]}${m[2]}${m[3]}|キャラ名> のように相手を書いてください`);
+      }
+      const action: Action =
+        m[2] === '=' ? { do: 'set', var: varId, value: num, char } : { do: 'add', var: varId, value: m[2] === '-' ? -num : num, char };
+      if (!char) delete (action as { char?: string }).char;
+      return { ops: [{ k: 'act', line: L, action }] };
+    }
+    case '時間プール':
+    case 'タイマー': {
+      const m = /^(?:(.*?)\s*)?([+\-=])\s*(\d+)$/.exec(a0.normalize('NFKC').replace(/秒$/, ''));
+      if (!m) {
+        err(c, `<時間プール:名前+30> の形で書きます（「${a0}」）`);
+        return { ops: [] };
+      }
+      const sec = Number(m[3]);
+      const action: Action = m[2] === '=' ? { do: 'timer', op: 'start', seconds: sec } : { do: 'timer', op: 'add', seconds: m[2] === '-' ? -sec : sec };
+      return { ops: [{ k: 'act', line: L, action }] };
+    }
+    case 'フェーズ移動':
+      if (!a0) break;
+      return { ops: [{ k: 'act', line: L, action: { do: 'goto', phase: resolvePhase(c, a0) } }] };
+    case 'cue':
+    case 'キュー':
+      if (!a0) break;
+      if (!c.triggers.some((t) => normalizeName(t.name) === normalizeName(a0))) err(c, `合図「${a0}」で動く処理がありません（フェーズの「時間・合図で動く処理」で作れます）`);
+      return { ops: [{ k: 'cue', line: L, name: a0 }] };
+    case '中央':
+      return { ops: [{ k: 'stop', line: L, mode: 'center', text: argStr.trim() }], stop: true };
+    case '空行':
+      return { ops: [], blankLine: true };
+    case 'メモ':
+      return { ops: [] };
+    case '投票':
+      err(c, '読み合わせの途中の投票は「@選択肢 投票」で書いてください');
+      return { ops: [] };
+    case '動画':
+      err(c, '動画にはまだ対応していません');
+      return { ops: [] };
+  }
+
+  // <画像名> <画像名|x=50|y=25|scale=45> <画像名削除>
+  const parts = inner.split('|').map((x) => x.trim());
+  const name = parts[0];
+  const img = findAsset(c.ctx.assets, name);
+  if (img && img.kind === 'image') {
+    const op: Extract<ScriptOp, { k: 'img' }> = { k: 'img', line: L, asset: img.id };
+    for (const p of parts.slice(1)) {
+      const m = /^(x|y|scale)\s*=\s*(-?\d+(?:\.\d+)?)$/i.exec(p.normalize('NFKC'));
+      if (!m) {
+        err(c, `<${name}|…> の「${p}」が読めません（x=50 / y=25 / scale=45 の形）`);
+        continue;
+      }
+      const key = m[1].toLowerCase() as 'x' | 'y' | 'scale';
+      op[key] = Number(m[2]);
+    }
+    return { ops: [op] };
+  }
+  const offName = stripSuffix(name, ['削除', '非表示']);
+  if (offName !== null) {
+    const a = findAsset(c.ctx.assets, offName);
+    if (a && a.kind === 'image') return { ops: [{ k: 'imgOff', line: L, asset: a.id }] };
+  }
+  // <名前> だけ：合図（CUE）の省略形
+  if (c.triggers.some((t) => normalizeName(t.name) === normalizeName(name))) return { ops: [{ k: 'cue', line: L, name }] };
+  return null;
+}
+
+/** 行の中の <タグ> を取り出す。残った文字と、命令を返す */
+function extractTags(c: Compiler, text: string): { text: string; ops: ScriptOp[]; stop: boolean; fullOnly: boolean; blankLine: boolean } {
+  const ops: ScriptOp[] = [];
+  let stop = false;
+  let fullOnly = false;
+  let blankLine = false;
+  const out = text.replace(TAG_RE, (all, inner: string) => {
+    const r = parseTag(c, inner);
+    if (!r) {
+      err(c, `「${all}」：画像「${inner.split(/[|｜]/)[0].trim()}」が未登録か、使えない記法です`);
+      return '';
+    }
+    ops.push(...r.ops);
+    if (r.stop) stop = true;
+    if (r.fullOnly) fullOnly = true;
+    if (r.blankLine) blankLine = true;
+    return r.blankLine ? '\n' : '';
+  });
+  return { text: out, ops, stop, fullOnly, blankLine };
+}
+
+// ---------------------------------------------------------------------
 // 本体
 // ---------------------------------------------------------------------
 interface IfFrame {
+  kind: 'jump';
   pendingJmpIfNot: number; // -1 = なし
   endJumps: number[];
   line: number;
   sawElse: boolean;
+  pf?: boolean; // [[if:…]] で始めた物
+}
+interface TextFrame {
+  kind: 'text';
+  open: string;
+  close: string;
+  line: number;
+  tag: 'if' | 'for';
 }
 
-export function compileScript(src: string, ctx: ScriptContext): ScriptProgram {
-  const c: Compiler = { ctx, ops: [], errors: [], line: 0 };
+/** 段落の1行。open/close は [[if]]（人による物）・[[for]] の印 */
+interface SegLine {
+  raw: string;
+  open: string;
+  close: string;
+}
+interface Seg {
+  kind: 'say' | 'narr';
+  line: number;
+  name?: string;
+  char?: string;
+  expr?: string;
+  bracket?: string; // セリフの閉じかっこ
+  lines: SegLine[];
+  pre: ScriptOp[];
+}
+
+/** 段落の行をつなげる（閉じかっこが無いセリフには付ける） */
+function joinSeg(lines: SegLine[], bracket?: string): string {
+  const raws = lines.map((l) => l.raw);
+  const needClose = !!bracket && !raws.join('\n').includes(bracket);
+  return lines
+    .map((l, i) => l.open + l.raw + (needClose && i === lines.length - 1 ? bracket : '') + l.close)
+    .join('\n')
+    .replace(/^\n+|\n+$/g, '');
+}
+
+// 名前「セリフ」・名前（表情）「セリフ」
+const SAY_RE = /^([^\s「」『』：:。、！？!?（）()<>＜＞]{1,16})(?:[（(]([^（）()「」『』\n]{1,16})[）)])?\s*([「『])([\s\S]*)$/;
+// 名前：セリフ（キャラ名・ナレーションの時だけ）
+const COLON_RE = /^([^\s「」『』：:。、！？!?<>＜＞]{1,16})\s*[：:]\s*([\s\S]+)$/;
+
+export function compileScript(src: string, ctx: ScriptContext, phase?: { triggers?: PhaseTrigger[] }): ScriptProgram {
+  const c: Compiler = { ctx, ops: [], errors: [], line: 0, triggers: phase?.triggers ?? [] };
+  const paragraph = ctx.look?.textUnit === 'paragraph';
   const labels = new Map<string, number>();
   const jumpFixups: { op: number; label: string; line: number; option?: number }[] = [];
-  const ifStack: IfFrame[] = [];
+  const blocks: (IfFrame | TextFrame)[] = [];
   let choice: Extract<ScriptOp, { k: 'choice' }> | null = null;
   let choiceIndex = -1;
+  let viewpoint: { line: number; lines: string[] } | null = null;
+
+  // 段落（空行まで）をためておく
+  let segs: Seg[] = [];
+  let pending: ScriptOp[] = [];
+
+  const flush = () => {
+    if (!segs.length) {
+      // 文の無い段落の命令は、そのまま次の「次へ」の前に動く
+      c.ops.push(...pending);
+      pending = [];
+      return;
+    }
+    segs[segs.length - 1].pre.push(...pending);
+    pending = [];
+    for (const s of segs) {
+      c.ops.push(...s.pre);
+      const text = joinSeg(s.lines, s.kind === 'say' ? s.bracket : undefined);
+      if (s.kind === 'say') c.ops.push({ k: 'say', line: s.line, name: s.name ?? '', char: s.char, text, expr: s.expr });
+      else if (text.trim()) c.ops.push({ k: 'narr', line: s.line, text });
+    }
+    segs = [];
+  };
+
+  /** [[if]]（人による物）・[[for]] の印 */
+  const segLine = (raw: string): SegLine => {
+    const frames = blocks.filter((b): b is TextFrame => b.kind === 'text');
+    return { raw, open: frames.map((f) => f.open).join(''), close: frames.map((f) => f.close).reverse().join('') };
+  };
+
+  /** 文を1つ足す（1行モードならすぐに命令にする） */
+  const addText = (info: { kind: 'say' | 'narr'; name?: string; char?: string; expr?: string; bracket?: string; text: string; cont?: boolean }, pre: ScriptOp[]) => {
+    const sl = segLine(info.text);
+    if (!paragraph) {
+      c.ops.push(...pre);
+      const text = joinSeg([sl], info.kind === 'say' ? info.bracket : undefined);
+      if (info.kind === 'say') c.ops.push({ k: 'say', line: c.line, name: info.name ?? '', char: info.char, text, expr: info.expr });
+      else c.ops.push({ k: 'narr', line: c.line, text });
+      return;
+    }
+    const cur = segs[segs.length - 1];
+    // 同じ人が続けて話す時は、1回の「次へ」にまとめる（表情が変わる時は分ける）
+    const sameSpeaker = !!cur && cur.kind === 'say' && cur.name === info.name && cur.char === info.char && (!info.expr || info.expr === cur.expr);
+    const newSeg = !cur || (info.kind === 'say' && !info.cont && !sameSpeaker) || (cur.kind === 'narr' && info.kind === 'say');
+    if (newSeg) {
+      segs.push({ kind: info.kind, line: c.line, name: info.name, char: info.char, expr: info.expr, bracket: info.bracket, lines: [sl], pre: [...pending, ...pre] });
+    } else {
+      cur.lines.push(sl);
+      cur.pre.push(...pending, ...pre);
+    }
+    pending = [];
+  };
+
+  /** 命令を足す（段落モードでは、その段落の文と一緒に動く） */
+  const addCmd = (ops: ScriptOp[]) => {
+    if (paragraph) pending.push(...ops);
+    else c.ops.push(...ops);
+  };
 
   const lines = src.replace(/\r\n?/g, '\n').split('\n');
   for (let i = 0; i < lines.length; i++) {
     c.line = i + 1;
     const line = lines[i].trim();
-    if (!line) continue;
+
+    // [[viewpoint]] … [[/viewpoint]]：人ごとに違う文（まとめて1回の「次へ」）
+    if (viewpoint) {
+      if (/^\[\[\/viewpoint\]\]$/i.test(line)) {
+        const body = ['[[viewpoint]]', ...viewpoint.lines, '[[/viewpoint]]'].join('\n');
+        const save = c.line;
+        c.line = viewpoint.line;
+        if (paragraph) flush();
+        addText({ kind: 'narr', text: body }, []);
+        if (paragraph) flush();
+        c.line = save;
+        viewpoint = null;
+      } else viewpoint.lines.push(lines[i]);
+      continue;
+    }
+
+    if (!line) {
+      if (paragraph && !choice) flush();
+      continue;
+    }
     if (line.startsWith('//')) continue;
 
     // 選択肢ブロックの中
@@ -429,6 +999,12 @@ export function compileScript(src: string, ctx: ScriptContext): ScriptProgram {
             jumpFixups.push({ op: choiceIndex, label: opt.jumpLabel, line: c.line, option: choice.options.length });
             continue;
           }
+          const tm = /^[<＜](.+)[>＞]$/.exec(p);
+          if (tm) {
+            const r = parseTag(c, tm[1]);
+            for (const op of r?.ops ?? []) if (op.k === 'act') opt.actions.push(op.action);
+            continue;
+          }
           const am = /^[@＠]?(\S+)\s*(.*)$/.exec(p);
           if (!am) continue;
           const cmd = CMD_ALIASES[am[1].normalize('NFKC').toLowerCase()];
@@ -441,13 +1017,61 @@ export function compileScript(src: string, ctx: ScriptContext): ScriptProgram {
       continue;
     }
 
+    // [[if:条件]] / [[/if]] / [[for:キャラ]] / [[/for]] / [[viewpoint]]（1行に単独で書いた時）
+    let bm = /^\[\[\s*if\s*:(.+)\]\]$/i.exec(line);
+    if (bm && !bm[1].includes('[[')) {
+      const cond = parseTextCondition(c, bm[1]);
+      if (conditionUsesViewer(cond, ctx)) {
+        blocks.push({ kind: 'text', open: `[[if:${bm[1].trim()}]]`, close: '[[/if]]', line: c.line, tag: 'if' });
+      } else {
+        if (paragraph) flush();
+        blocks.push({ kind: 'jump', pendingJmpIfNot: c.ops.length, endJumps: [], line: c.line, sawElse: false, pf: true });
+        c.ops.push({ k: 'jmpIfNot', line: c.line, cond, to: -1 });
+      }
+      continue;
+    }
+    if (/^\[\[\s*\/if\s*\]\]$/i.test(line)) {
+      const top = blocks[blocks.length - 1];
+      if (!top || (top.kind === 'jump' && !top.pf) || (top.kind === 'text' && top.tag !== 'if')) {
+        err(c, '[[/if]] に対応する [[if:…]] がありません');
+        continue;
+      }
+      blocks.pop();
+      if (top.kind === 'jump') {
+        if (paragraph) flush();
+        if (top.pendingJmpIfNot >= 0) (c.ops[top.pendingJmpIfNot] as { to: number }).to = c.ops.length;
+        for (const j of top.endJumps) (c.ops[j] as { to: number }).to = c.ops.length;
+      }
+      continue;
+    }
+    bm = /^\[\[\s*for\s*:(.+)\]\]$/i.exec(line);
+    if (bm) {
+      for (const x of bm[1].split(/[,、]/)) if (x.trim()) resolveCharId(c, x);
+      blocks.push({ kind: 'text', open: `[[for:${bm[1].trim()}]]`, close: '[[/for]]', line: c.line, tag: 'for' });
+      continue;
+    }
+    if (/^\[\[\s*\/for\s*\]\]$/i.test(line)) {
+      const top = blocks[blocks.length - 1];
+      if (!top || top.kind !== 'text' || top.tag !== 'for') {
+        err(c, '[[/for]] に対応する [[for:…]] がありません');
+        continue;
+      }
+      blocks.pop();
+      continue;
+    }
+    if (/^\[\[viewpoint\]\]$/i.test(line)) {
+      viewpoint = { line: c.line, lines: [] };
+      continue;
+    }
+
     // 見出し
     if (/^[#＃]\s/.test(line)) {
+      if (paragraph) flush();
       c.ops.push({ k: 'heading', line: c.line, text: line.replace(/^[#＃]\s*/, '') });
       continue;
     }
 
-    // コマンド
+    // @コマンド
     const cm = /^[@＠](\S+)\s*(.*)$/.exec(line);
     if (cm) {
       const rawCmd = cm[1].normalize('NFKC').toLowerCase();
@@ -457,16 +1081,18 @@ export function compileScript(src: string, ctx: ScriptContext): ScriptProgram {
         err(c, `「@${cm[1]}」というコマンドはありません`);
         continue;
       }
+      // 流れが変わる物は、その前の段落を先に出す
+      if (paragraph && ['if', 'elif', 'else', 'endif', 'label', 'jump', 'choice'].includes(cmd)) flush();
       switch (cmd) {
         case 'bg': {
           const a = parseActionCommand(c, 'bg', rest);
-          if (a && a.do === 'bg') c.ops.push({ k: 'bg', line: c.line, asset: a.asset });
+          if (a && a.do === 'bg') addCmd([{ k: 'bg', line: c.line, asset: a.asset }]);
           break;
         }
         case 'bgm':
         case 'bgmstop': {
           const a = parseActionCommand(c, cmd, rest);
-          if (a && a.do === 'bgm') c.ops.push({ k: 'bgm', line: c.line, asset: a.asset });
+          if (a && a.do === 'bgm') addCmd([{ k: 'bgm', line: c.line, asset: a.asset }]);
           break;
         }
         case 'se': {
@@ -474,7 +1100,7 @@ export function compileScript(src: string, ctx: ScriptContext): ScriptProgram {
             err(c, '@効果音 には素材名が必要です');
             break;
           }
-          c.ops.push({ k: 'se', line: c.line, asset: resolveAsset(c, rest, 'audio') });
+          addCmd([{ k: 'se', line: c.line, asset: resolveAsset(c, rest, 'audio') }]);
           break;
         }
         case 'show': {
@@ -503,22 +1129,22 @@ export function compileScript(src: string, ctx: ScriptContext): ScriptProgram {
               }
             }
           }
-          c.ops.push({ k: 'show', line: c.line, char: ch.id, asset, pos });
+          addCmd([{ k: 'show', line: c.line, char: ch.id, asset, pos }]);
           break;
         }
         case 'hide': {
           const r = rest.trim();
           if (!r || ALL_WORDS.includes(normalizeName(r))) {
-            c.ops.push({ k: 'hide', line: c.line, char: '*' });
+            addCmd([{ k: 'hide', line: c.line, char: '*' }]);
             break;
           }
           const ch = findCharacter(ctx.characters, r);
           if (!ch) err(c, `キャラクター「${r}」が見つかりません`);
-          else c.ops.push({ k: 'hide', line: c.line, char: ch.id });
+          else addCmd([{ k: 'hide', line: c.line, char: ch.id }]);
           break;
         }
         case 'page':
-          c.ops.push({ k: 'page', line: c.line });
+          addCmd([{ k: 'page', line: c.line }]);
           break;
         case 'reader': {
           const r = normalizeName(rest);
@@ -526,13 +1152,13 @@ export function compileScript(src: string, ctx: ScriptContext): ScriptProgram {
             err(c, '@読み手 には「キャラ名」「誰でも」「GM」「戻す」のどれかを書きます');
             break;
           }
-          if (['誰でも', 'だれでも', 'anyone', ...ALL_WORDS.map(normalizeName)].includes(r)) c.ops.push({ k: 'reader', line: c.line, who: 'anyone' });
-          else if (['gm', 'ｇｍ'].includes(r)) c.ops.push({ k: 'reader', line: c.line, who: 'gm' });
-          else if (['戻す', 'もどす', 'default', 'なし', '元に戻す'].includes(r)) c.ops.push({ k: 'reader', line: c.line, who: 'default' });
+          if (['誰でも', 'だれでも', 'anyone', ...ALL_WORDS.map(normalizeName)].includes(r)) addCmd([{ k: 'reader', line: c.line, who: 'anyone' }]);
+          else if (['gm', 'ｇｍ'].includes(r)) addCmd([{ k: 'reader', line: c.line, who: 'gm' }]);
+          else if (['戻す', 'もどす', 'default', 'なし', '元に戻す'].includes(r)) addCmd([{ k: 'reader', line: c.line, who: 'default' }]);
           else {
             const ch = findCharacter(ctx.characters, rest.trim());
             if (!ch) err(c, `キャラクター「${rest.trim()}」が見つかりません`);
-            else c.ops.push({ k: 'reader', line: c.line, who: `char:${ch.id}` });
+            else addCmd([{ k: 'reader', line: c.line, who: `char:${ch.id}` }]);
           }
           break;
         }
@@ -551,13 +1177,13 @@ export function compileScript(src: string, ctx: ScriptContext): ScriptProgram {
         }
         case 'if': {
           const cond = parseCondition(c, rest);
-          ifStack.push({ pendingJmpIfNot: c.ops.length, endJumps: [], line: c.line, sawElse: false });
+          blocks.push({ kind: 'jump', pendingJmpIfNot: c.ops.length, endJumps: [], line: c.line, sawElse: false });
           c.ops.push({ k: 'jmpIfNot', line: c.line, cond, to: -1 });
           break;
         }
         case 'elif': {
-          const top = ifStack[ifStack.length - 1];
-          if (!top || top.sawElse) {
+          const top = blocks[blocks.length - 1];
+          if (!top || top.kind !== 'jump' || top.sawElse) {
             err(c, '@またはもし の前に @もし がありません');
             break;
           }
@@ -570,8 +1196,8 @@ export function compileScript(src: string, ctx: ScriptContext): ScriptProgram {
           break;
         }
         case 'else': {
-          const top = ifStack[ifStack.length - 1];
-          if (!top || top.sawElse) {
+          const top = blocks[blocks.length - 1];
+          if (!top || top.kind !== 'jump' || top.sawElse) {
             err(c, '@それ以外 の前に @もし がありません');
             break;
           }
@@ -583,11 +1209,12 @@ export function compileScript(src: string, ctx: ScriptContext): ScriptProgram {
           break;
         }
         case 'endif': {
-          const top = ifStack.pop();
-          if (!top) {
+          const top = blocks[blocks.length - 1];
+          if (!top || top.kind !== 'jump' || top.pf) {
             err(c, '@ここまで に対応する @もし がありません');
             break;
           }
+          blocks.pop();
           if (top.pendingJmpIfNot >= 0) (c.ops[top.pendingJmpIfNot] as { to: number }).to = c.ops.length;
           for (const j of top.endJumps) (c.ops[j] as { to: number }).to = c.ops.length;
           break;
@@ -622,59 +1249,104 @@ export function compileScript(src: string, ctx: ScriptContext): ScriptProgram {
         case 'endchoice':
           err(c, '@選択肢終わり の前に @選択肢 がありません');
           break;
+        case 'cutin': {
+          const [name, text] = rest.split(/\s*[|｜]\s*/);
+          if (!name?.trim()) err(c, '@カットイン には型の名前か文字が必要です');
+          else addCmd([{ k: 'cutin', line: c.line, name: name.trim(), text: text?.trim() || undefined }]);
+          break;
+        }
         default: {
           const action = parseActionCommand(c, cmd, rest);
-          if (action) c.ops.push({ k: 'act', line: c.line, action });
+          if (action) addCmd([{ k: 'act', line: c.line, action }]);
         }
       }
       continue;
     }
 
-    // セリフ： 名前「……」
-    const sm = /^([^\s「」『』：:。、！？!?（）()]{1,16})([「『])(.*)$/.exec(line);
+    // <タグ> を取り出す
+    const ex = extractTags(c, lines[i]);
+    let body = ex.text.replace(/^\s+|\s+$/g, '');
+    if (!body.trim()) {
+      // タグだけの行
+      if (ex.stop || ex.fullOnly) {
+        if (paragraph) flush();
+        const fullOps = ex.ops;
+        // <全画面:…> を単独で書いた時は、そこで止まる
+        if (ex.fullOnly && !ex.stop) fullOps.push({ k: 'stop', line: c.line, mode: 'full' });
+        c.ops.push(...fullOps);
+      } else {
+        // <空行>：同じ「次へ」の中に空行を入れる
+        if (ex.blankLine && paragraph && segs.length) segs[segs.length - 1].lines.push(segLine(''));
+        addCmd(ex.ops);
+      }
+      continue;
+    }
+    if (ex.stop) err(c, 'この記法（<空白> <中央:…> <タイトル演出>）は1行に単独で書いてください');
+    body = body.replace(/\n[ \t]+|[ \t]+\n/g, '\n');
+    // 本文の [[if:…]] の条件も確かめる
+    for (const m of body.matchAll(/\[\[\s*if\s*:([^\]]+)\]\]/gi)) parseTextCondition(c, m[1]);
+
+    // セリフ： 名前「……」・名前（表情）「……」
+    const sm = SAY_RE.exec(body);
     if (sm) {
-      const close = sm[2] === '「' ? '」' : '』';
-      const rest = sm[3];
-      const isWholeQuote = rest.endsWith(close) || !rest.includes(close);
+      const bracket = sm[3] === '「' ? '」' : '』';
+      const rest = sm[4];
+      const isWholeQuote = rest.endsWith(bracket) || !rest.includes(bracket) || paragraph;
       if (isWholeQuote) {
         const name = sm[1];
         if (NARRATOR_NAMES.includes(normalizeName(name))) {
-          const inner = rest.endsWith(close) ? rest.slice(0, -1) : rest;
-          c.ops.push({ k: 'narr', line: c.line, text: inner });
+          const inner = rest.endsWith(bracket) ? rest.slice(0, -1) : rest;
+          addText({ kind: 'narr', text: inner }, ex.ops);
           continue;
         }
         const ch = findCharacter(ctx.characters, name);
-        const text = sm[2] + (rest.endsWith(close) ? rest : rest + close);
-        c.ops.push({ k: 'say', line: c.line, name: ch ? ch.name : name, char: ch?.id, text });
+        let expr: string | undefined;
+        if (sm[2]) {
+          expr = sm[2].trim();
+          if (ch && !ch.sprites?.some((s) => normalizeName(s.name) === normalizeName(expr!)))
+            err(c, `「${ch.name}」の表情「${expr}」が見つかりません（キャラクターの表情差分に追加できます）`);
+        }
+        addText({ kind: 'say', name: ch ? ch.name : name, char: ch?.id, expr, bracket, text: sm[3] + rest }, ex.ops);
         continue;
       }
     }
-    // セリフ： 名前：……（キャラ名・ナレーションの時だけ）
-    const cmn = /^([^\s「」『』：:。、！？!?]{1,16})\s*[：:]\s*(.+)$/.exec(line);
+    const cmn = COLON_RE.exec(body);
     if (cmn) {
       const name = cmn[1];
       if (NARRATOR_NAMES.includes(normalizeName(name))) {
-        c.ops.push({ k: 'narr', line: c.line, text: cmn[2] });
+        addText({ kind: 'narr', text: cmn[2] }, ex.ops);
         continue;
       }
       const ch = findCharacter(ctx.characters, name);
       if (ch) {
-        c.ops.push({ k: 'say', line: c.line, name: ch.name, char: ch.id, text: cmn[2] });
+        addText({ kind: 'say', name: ch.name, char: ch.id, text: cmn[2] }, ex.ops);
         continue;
       }
     }
-    // 地の文
-    c.ops.push({ k: 'narr', line: c.line, text: line });
+    // 地の文（段落の中なら、前のセリフの続き）
+    const cur = segs[segs.length - 1];
+    addText({ kind: cur?.kind === 'say' ? 'say' : 'narr', text: body, cont: true }, ex.ops);
   }
+
+  if (viewpoint) {
+    c.line = viewpoint.line;
+    err(c, '[[viewpoint]] が [[/viewpoint]] で閉じられていません');
+  }
+  if (paragraph) flush();
+  else c.ops.push(...pending);
 
   if (choice) {
     c.line = choice.line;
     err(c, '@選択肢 が @選択肢終わり で閉じられていません');
   }
-  while (ifStack.length) {
-    const top = ifStack.pop()!;
+  while (blocks.length) {
+    const top = blocks.pop()!;
     c.line = top.line;
-    err(c, '@もし が @ここまで で閉じられていません');
+    if (top.kind === 'text') {
+      err(c, top.tag === 'if' ? '[[if:…]] が [[/if]] で閉じられていません' : '[[for:…]] が [[/for]] で閉じられていません');
+      continue;
+    }
+    err(c, top.pf ? '[[if:…]] が [[/if]] で閉じられていません' : '@もし が @ここまで で閉じられていません');
     if (top.pendingJmpIfNot >= 0) (c.ops[top.pendingJmpIfNot] as { to: number }).to = c.ops.length;
     for (const j of top.endJumps) (c.ops[j] as { to: number }).to = c.ops.length;
   }
@@ -703,29 +1375,48 @@ export interface NotationEntry {
 
 export const NOTATION: NotationEntry[] = [
   { group: 'セリフ', label: 'キャラのセリフ', snippet: '名前「セリフ」', help: 'キャラ名（または呼び名）に続けて「」で囲むと、そのキャラ担当の人の番になります' },
+  { group: 'セリフ', label: '表情を付けたセリフ', snippet: '名前（笑顔）「セリフ」', help: 'キャラクターの表情差分の名前を（）に書くと、その立ち絵になります' },
   { group: 'セリフ', label: 'ナレーション', snippet: 'ナレーション「地の文」', help: '普通の文もナレーションになります。誰が「次へ」を押すかは @読み手 で決められます' },
   { group: 'セリフ', label: '地の文を読む人', snippet: '@読み手 キャラ名', help: 'ここから先の地の文・NPCのセリフは、そのキャラのPLが「次へ」を押します。「@読み手 誰でも」「@読み手 GM」「@読み手 戻す」（フェーズの設定に戻す）も使えます' },
+  { group: 'セリフ', label: '全部の行を進める人', snippet: '<進行担当:キャラ名>', help: 'ここから先は、セリフも地の文も、そのキャラのPLが「次へ」を押します。<進行担当:戻す> で元に戻ります。<進行担当一時:キャラ名> はその1回だけ' },
   { group: 'セリフ', label: '見出し', snippet: '# 見出し', help: '場面の区切りを表示します' },
   { group: 'セリフ', label: '改ページ', snippet: '@改ページ', help: 'これまでのセリフを画面から消します（履歴には残ります）' },
-  { group: '書式', label: '太字', snippet: '**太字**', help: '' },
-  { group: '書式', label: '赤字', snippet: '[赤]赤い文字[/赤]', help: '色は 赤・青・緑・黄・灰・紫 が使えます' },
+  { group: 'セリフ', label: '同じ「次へ」の中の空行', snippet: '<空行>', help: '段落ごとに進める時、同じまとまりの中に空行を入れます' },
+  { group: '書式', label: '太字', snippet: '**太字**', help: '[[太]]太字[[/太]] でも書けます' },
+  { group: '書式', label: '赤字', snippet: '[赤]赤い文字[/赤]', help: '色は 赤・青・緑・黄・灰・紫 が使えます。[[赤]]…[[/赤]] でも書けます' },
   { group: '書式', label: '大きい文字', snippet: '[大]大きい文字[/大]', help: '[小]…[/小] で小さい文字' },
   { group: '書式', label: 'ルビ', snippet: '｜漢字《かんじ》', help: '漢字の直後なら《》だけでもOK' },
-  { group: '書式', label: '変数の値を表示', snippet: '{変数名}', help: '変数の現在の値に置き換わります' },
-  { group: '画像・立ち絵', label: '背景を変える', snippet: '@背景 素材名', help: '「@背景 なし」で消します' },
-  { group: '画像・立ち絵', label: '立ち絵を出す', snippet: '@立ち絵 キャラ名 表情 左', help: '位置は 左・中央・右。表情はキャラ設定の表情差分の名前' },
-  { group: '画像・立ち絵', label: '立ち絵を消す', snippet: '@退場 キャラ名', help: '「@退場 全員」で全部消します' },
-  { group: '音', label: 'BGMを流す', snippet: '@BGM 素材名', help: '前のBGMは止まります' },
-  { group: '音', label: 'BGMを止める', snippet: '@BGM停止', help: '' },
-  { group: '音', label: '効果音', snippet: '@効果音 素材名', help: '' },
-  { group: '配る・進める', label: '情報・アイテムを配る', snippet: '@配布 アイテム名 → キャラ名', help: '「→ 全員」で全体に公開。省略しても全体公開' },
+  { group: '書式', label: '変数の値を表示', snippet: '{変数名}', help: '変数の現在の値に置き換わります。{{flag:名前}} {{変数:名前}} でも書けます' },
+  { group: '書式', label: '自分の名前', snippet: '{自分の名前}', help: '見ている人のプレイヤー名。{プレイヤー名:キャラ名} はそのキャラのPLの名前' },
+  { group: '書式', label: '条件で出し分け（文の中）', snippet: '[[if:gm]]GMがいる時の文[[/if]]', help: 'gm / no-gm / flag:名前>=1 / clue:情報名@me / pc:キャラ名 / not-pc:キャラ名 / all;条件;条件 / any;条件;条件。1行に [[if:…]] だけを書くと、[[/if]] までをまとめて出し分けます' },
+  { group: '書式', label: 'その人だけに見せる文', snippet: '[[for:キャラ名]]\nそのキャラのPLだけに見える文\n[[/for]]', help: 'ほかの人には見えません（読み合わせは全員一緒に進みます）' },
+  { group: '書式', label: '人ごとに違う文', snippet: '[[viewpoint]]\n[[target:キャラ名]]\nそのキャラに見せる文\n[[fallback]]\nほかの人に見せる文\n[[/viewpoint]]', help: '[[target:キャラA,キャラB]] で複数指定できます' },
+  { group: '画像・立ち絵', label: '背景を変える', snippet: '<背景:画像名>', help: '@背景 画像名 でも書けます。<背景:解除> で消します' },
+  { group: '画像・立ち絵', label: '立ち絵を出す', snippet: '<登場:キャラ名>', help: '自動で並びます。位置を決める時は @立ち絵 キャラ名 表情 左（左・中央・右）' },
+  { group: '画像・立ち絵', label: '立ち絵を消す', snippet: '<立ち絵:キャラ名削除>', help: '<立ち絵:全消去> で全部消します。@退場 キャラ名 でも書けます' },
+  { group: '画像・立ち絵', label: '話している2人を明るく', snippet: '<会話:キャラA|キャラB>', help: '話していない時も暗くしません。<会話:全員> / <会話終わり> で戻します' },
+  { group: '画像・立ち絵', label: '画像を置く', snippet: '<画像名|x=50|y=40|scale=40>', help: '真ん中の位置（%）と幅（画面の%）。<画像名削除> で消します' },
+  { group: '画像・立ち絵', label: 'スチル（一枚絵）', snippet: '<スチル:画像名|ふわっ>', help: '立ち絵の上、文字の窓の下に全面で出します。<スチル:画像名削除> で消します' },
+  { group: '画像・立ち絵', label: '全画面の画像', snippet: '<全画面:画像名>', help: '1行に単独で書くと、文字の窓を隠して止まります。<全画面:画像名削除> で消します' },
+  { group: '画像・立ち絵', label: '真ん中に大きな文字', snippet: '<中央:文字>', help: '背景の上に大きく出して止まります（1行に単独で）' },
+  { group: '画像・立ち絵', label: '何もない画面で止まる', snippet: '<空白>', help: '「次へ」を押すまで止まります' },
+  { group: '画像・立ち絵', label: 'タイトルを出す', snippet: '<タイトル演出>', help: 'タイトル画面の画像とシナリオ名を全面に出して止まります' },
+  { group: '画像・立ち絵', label: 'カットイン', snippet: '<カットイン:型の名前|文字>', help: 'カットインの型（シナリオの設定）を使います。型が無ければ文字を帯で出します' },
+  { group: '音', label: 'BGMを流す', snippet: '<BGM:音の名前>', help: '@BGM 音の名前 でも書けます。前のBGMは止まります' },
+  { group: '音', label: 'BGMを止める', snippet: '<BGM停止>', help: '' },
+  { group: '音', label: '効果音', snippet: '<SE:音の名前>', help: '<SE:音の名前|待つ> は鳴り終わるまで「次へ」を押せません。<SE停止:音の名前> で止めます' },
+  { group: '音', label: 'ボイス', snippet: '<ボイス:音の名前>', help: 'セリフの行に書きます。鳴り終わるまで次へ進めず、終わると自動で進みます。|途中で次へ / |流し続ける も使えます' },
+  { group: '音', label: '少し待つ', snippet: '<ウェイト:1.5>', help: 'その秒数だけ「次へ」を押せなくします' },
+  { group: '配る・進める', label: 'HOを配る', snippet: '<HO配布:HO名>', help: '持ち主に配ります。<HO配布:HO名|キャラ名> <HO配布:HO名|全員> も使えます' },
+  { group: '配る・進める', label: '情報・アイテムを配る', snippet: '<情報・アイテム配布:名前|キャラ名>', help: '相手を書かないと全体に公開。@配布 名前 → キャラ名 でも書けます' },
   { group: '配る・進める', label: '公開する', snippet: '@公開 アイテム名', help: '持ち主に関係なく全員が見られるようにします' },
   { group: '配る・進める', label: 'ポップアップ', snippet: '@ポップアップ 表示する文', help: '全員の画面に表示します' },
-  { group: '配る・進める', label: '別のフェーズへ', snippet: '@フェーズ移動 フェーズ名', help: '' },
-  { group: '配る・進める', label: 'タイマー開始', snippet: '@タイマー 5分', help: '「@タイマー +60」で延長、「@タイマー 停止」' },
+  { group: '配る・進める', label: '別のフェーズへ', snippet: '<フェーズ移動:フェーズ名>', help: '@フェーズ移動 フェーズ名 でも書けます' },
+  { group: '配る・進める', label: 'タイマー', snippet: '@タイマー 5分', help: '「@タイマー +60」で延長、「@タイマー 停止」。<時間プール:名前+30> でも延長できます' },
   { group: '配る・進める', label: '場所へ移動', snippet: '@移動 場所名', help: '全員をその場所へ（Discordのボイスも自動で移動）。「→ キャラ名」でその人だけ' },
+  { group: '配る・進める', label: '合図で処理を動かす', snippet: '<CUE:合図の名前>', help: 'フェーズの「時間・合図で動く処理」で、同じ名前の合図を作っておきます' },
   { group: '変数・分岐', label: '変数を変える', snippet: '@変数 変数名 = 1', help: '名前だけ書くとオン（true）' },
-  { group: '変数・分岐', label: '数を足す', snippet: '@加算 変数名 1', help: 'キャラごとの変数は「@加算 調査ポイント 1 全員」' },
+  { group: '変数・分岐', label: '数を足す', snippet: '<トークン:変数名+1>', help: 'キャラごとの変数は <トークン:調査ポイント+1|キャラ名>（|全員 で全員）。@加算 変数名 1 でも書けます' },
   { group: '変数・分岐', label: '条件で出し分け', snippet: '@もし 変数名 >= 1\n条件に合う時の文\n@それ以外\n合わない時の文\n@ここまで', help: '条件: 変数名 / !変数名 / 所持:アイテム名 / 投票:フェーズ名=選択肢 / A && B / A || B' },
   { group: '変数・分岐', label: '選択肢', snippet: '@選択肢 全員 どうする？\n* 調べる -> #調べる\n* やめておく -> @変数 慎重 = true\n@選択肢終わり', help: '選ぶ人: 全員（早い者勝ち）/ 投票（多数決）/ GM / キャラ名' },
   { group: '変数・分岐', label: 'ラベル', snippet: '@ラベル 調べる', help: '選択肢の「-> #ラベル名」や @ジャンプ の飛び先' },
@@ -734,4 +1425,5 @@ export const NOTATION: NotationEntry[] = [
   { group: 'Discord', label: 'キャラ別の個室へ', snippet: '@ボイス 個室', help: '各プレイヤーを自分のキャラの個室ボイスへ移動' },
   { group: 'Discord', label: '全員ミュート', snippet: '@ミュート 全員', help: '「@ミュート 解除」で戻します' },
   { group: 'Discord', label: 'Discordに通知', snippet: '@通知 メッセージ', help: '進行チャンネルに投稿します' },
+  { group: 'メモ', label: '作者だけのメモ', snippet: '// メモ', help: '行の先頭に // を書くと、プレイには出ません。<メモ:…> は行の途中に書けます' },
 ];

@@ -6,6 +6,7 @@ import type {
   ChoiceV,
   ElementV,
   HandoutV,
+  HoV,
   ItemV,
   LocationEntryV,
   LocationV,
@@ -18,7 +19,7 @@ import type {
   VoteV,
 } from '../../shared/protocol';
 import type { ScreenElement } from '../../shared/scenario';
-import type { Member, Room } from './room';
+import type { Member, Room, TextViewer } from './room';
 
 export interface ViewOptions {
   tester?: Member;
@@ -39,6 +40,11 @@ export function canSeeItem(room: Room, itemId: string, me: Member): boolean {
   return st.shared.includes(me.charId);
 }
 
+/** 文を見ている人（GM・観戦者は「このキャラなら」の文も全部見える） */
+export function textViewer(me: Member): TextViewer {
+  return { charId: me.charId, memberId: me.id, all: me.role !== 'player' };
+}
+
 export function itemView(room: Room, itemId: string, me: Member): ItemV | undefined {
   const it = room.sc.items.find((i) => i.id === itemId);
   const st = room.d.items[itemId];
@@ -47,7 +53,7 @@ export function itemView(room: Room, itemId: string, me: Member): ItemV | undefi
     id: it.id,
     name: it.name,
     kind: it.kind,
-    text: it.text ? room.renderText(it.text, me.charId) : undefined,
+    text: it.text ? room.renderText(it.text, textViewer(me)) : undefined,
     image: room.mediaUrl(it.image),
     holder: st.holder,
     public: st.public,
@@ -68,7 +74,9 @@ export function buildView(room: Room, me: Member, opts: ViewOptions): PlayView {
   const tester = !!opts.tester;
   const control = room.canControl(me) || tester;
   const viewer = room.viewerOf(me);
-  const txt = (s?: string) => (s ? room.renderText(s, me.charId) : undefined);
+  const tv = textViewer(me);
+  const txt = (s?: string) => (s ? room.renderText(s, tv) : undefined);
+  const now = Date.now();
   const url = (ref?: string | null) => room.mediaUrl(ref);
   const unlocked = handoutUnlocked(room);
   const playable = sc.characters.filter((c) => c.playable);
@@ -77,6 +85,14 @@ export function buildView(room: Room, me: Member, opts: ViewOptions): PlayView {
   const handouts: HandoutV[] = [];
   for (const c of playable) {
     if (seeAll || (unlocked && me.charId === c.id)) handouts.push({ charId: c.id, handout: txt(c.handout), goals: txt(c.goals) });
+  }
+
+  // あとから配るHO（GMには配る前の物も見える）
+  const hos: HoV[] = [];
+  for (const ho of sc.handouts ?? []) {
+    const given = !!d.hos?.[ho.id];
+    if (!(seeAll || (given && room.hoVisible(ho.id, tv)))) continue;
+    hos.push({ id: ho.id, name: ho.name, text: txt(ho.text) ?? '', charId: ho.char, given });
   }
 
   // 情報・アイテム
@@ -99,6 +115,7 @@ export function buildView(room: Room, me: Member, opts: ViewOptions): PlayView {
         return { n, kind: 'say', name: op.name, charId: op.char, color: ch?.color, text: txt(op.text) ?? '' };
       }
       if (op.k === 'heading') return { n, kind: 'heading', text: txt(op.text) ?? '' };
+      if (op.k === 'stop') return { n, kind: 'stop', mode: op.mode, text: txt(op.text) ?? '' };
       if (op.k === 'narr') return { n, kind: 'narr', text: txt(op.text) ?? '' };
       return { n, kind: 'narr', text: '' };
     });
@@ -138,6 +155,15 @@ export function buildView(room: Room, me: Member, opts: ViewOptions): PlayView {
       done: s.done,
       bg: url(s.bg ?? d.screenBg ?? ph.screen?.background),
       sprites: s.sprites.map((sp) => ({ charId: sp.char, image: url(sp.asset ?? room.character(sp.char)?.portrait), pos: sp.pos })),
+      talk: s.talk?.length ? s.talk : undefined,
+      images: s.images?.length
+        ? s.images
+            .map((im) => ({ url: url(im.asset) ?? '', x: im.x ?? 50, y: im.y ?? 40, scale: im.scale ?? 40 }))
+            .filter((im) => im.url)
+        : undefined,
+      still: s.still ? (() => { const u = url(s.still!.asset); return u ? { url: u, fade: s.still!.fade } : undefined; })() : undefined,
+      full: s.full ? url(s.full) : undefined,
+      waitUntil: s.waitUntil && s.waitUntil > now ? s.waitUntil : undefined,
       reader: reader ? { ...reader } : undefined,
       step: s.shown.length,
       canBack: d.status === 'playing' && (tester ? !!s.back?.length : room.canGoBack(me)),
@@ -296,10 +322,13 @@ export function buildView(room: Room, me: Member, opts: ViewOptions): PlayView {
       value: v.perCharacter ? undefined : room.getVar(v.id),
       values: v.perCharacter ? Object.fromEntries(playable.map((c) => [c.id, room.getVar(v.id, c.id) ?? v.initial])) : undefined,
     }));
+    const fired = d.fired ?? [];
     gm = {
       guide: txt(ph?.guide),
       vars,
       items: sc.items.map((it) => itemView(room, it.id, me)).filter((x): x is ItemV => !!x),
+      triggers: (ph?.triggers ?? []).map((t) => ({ id: t.id, name: t.name, when: t.when, seconds: t.seconds, fired: fired.includes(t.id) })),
+      hos: (sc.handouts ?? []).map((h) => ({ id: h.id, name: h.name, to: d.hos?.[h.id] ?? null })),
     };
   }
 
@@ -322,6 +351,7 @@ export function buildView(room: Room, me: Member, opts: ViewOptions): PlayView {
       accent: sc.look.accent,
       font: sc.look.font,
       textWindow: sc.look.textWindow,
+      textSpeed: sc.look.textSpeed,
       playersMin: sc.meta.playersMin,
       playersMax: sc.meta.playersMax,
       revealAll: d.revealAll,
@@ -388,6 +418,7 @@ export function buildView(room: Room, me: Member, opts: ViewOptions): PlayView {
       memberId: room.memberOfChar(c.id)?.id,
     })),
     handouts,
+    hos,
     items,
     phase: ph
       ? {

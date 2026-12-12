@@ -1,7 +1,8 @@
 // ADV風のステージ（16:9）。背景・画面の要素・立ち絵・テキストウィンドウ・各フェーズの窓
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { CharacterV, PlayView, ScriptLineV } from '../../../shared/protocol';
-import type { Act } from '../lib/room';
+import { audio } from '../lib/audio';
+import type { Act, CutinFx } from '../lib/room';
 import { copyText, cx } from '../lib/util';
 import { Modal } from '../ui/Modal';
 import { RichText } from '../ui/RichText';
@@ -21,11 +22,12 @@ function stripMarkup(s: string) {
 
 const TYPE_MS = 28;
 
-function useTypewriter(text: string, key: string) {
+function useTypewriter(text: string, key: string, speed?: number) {
   const plain = useMemo(() => stripMarkup(text), [text]);
   const [n, setN] = useState(0);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-  const instant = localStorage.getItem('nz:instantText') === '1';
+  const ms = speed ?? TYPE_MS;
+  const instant = ms <= 0 || localStorage.getItem('nz:instantText') === '1';
   const stop = () => {
     if (timer.current) clearInterval(timer.current);
     timer.current = null;
@@ -41,9 +43,9 @@ function useTypewriter(text: string, key: string) {
       i += 1;
       setN(i);
       if (i >= plain.length) stop();
-    }, TYPE_MS);
+    }, ms);
     return stop;
-  }, [key, plain, instant]);
+  }, [key, plain, instant, ms]);
   const complete = () => {
     stop();
     setN(Number.MAX_SAFE_INTEGER);
@@ -62,18 +64,29 @@ export function voterName(view: PlayView, key: string) {
   return charOf(view, key)?.name ?? memberName(view, key);
 }
 
-// ---------------------------------------------------------------- テキストウィンドウ
-function TextWindow({ view, act, line }: { view: PlayView; act: Act; line: ScriptLineV }) {
-  const s = view.script!;
-  const tw = useTypewriter(line.text, `${line.n}:${line.text}`);
-  const [backlog, setBacklog] = useState(false);
-  const style = view.room.textWindow ?? 'dark';
+/** 鳴り終わるまで「次へ」を押せない音（<SE:…|待つ> <ボイス:…>）が鳴っている */
+function useAudioBlocked() {
+  const [b, setB] = useState(audio.blocked);
+  useEffect(() => audio.subscribe(() => setB(audio.blocked)), []);
+  return b;
+}
 
-  const advance = () => {
-    if (!tw.done) return tw.complete();
-    if (s.canAdvance) void act({ t: 'advance', step: s.step }, { silent: true });
-  };
+/** 今は「次へ」を押せない（<ウェイト:秒> の間・待つ音が鳴っている間）。GMは止められない */
+function useHold(view: PlayView, now: () => number) {
+  const s = view.script;
+  const audioBlocked = useAudioBlocked();
+  const [, force] = useState(0);
+  const left = s?.waitUntil ? s.waitUntil - now() : 0;
+  useEffect(() => {
+    if (left <= 0) return;
+    const t = setTimeout(() => force((x) => x + 1), left + 60);
+    return () => clearTimeout(t);
+  }, [s?.waitUntil, left > 0]);
+  return audioBlocked || left > 0;
+}
 
+/** スペース・Enterで進める */
+function useAdvanceKey(fn: () => void) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
@@ -81,15 +94,40 @@ function TextWindow({ view, act, line }: { view: PlayView; act: Act; line: Scrip
       if (document.querySelector('.modal-back')) return;
       if (e.key === ' ' || e.key === 'Enter') {
         e.preventDefault();
-        advance();
+        fn();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
+}
 
+function ReaderNote({ view }: { view: PlayView }) {
+  const s = view.script!;
   const reader = s.reader;
   const readerMember = reader?.memberId ? memberName(view, reader.memberId) : undefined;
+  if (s.myTurn) return <span className="turn-badge">あなたの番です（声に出して読んだら「次へ」）</span>;
+  if (reader?.kind === 'char' && readerMember) return <span className="reader-note">{readerMember}さん（{reader.name}）が読んでいます</span>;
+  if (reader?.kind === 'narrator' && readerMember) return <span className="reader-note">{readerMember}さんが読んでいます</span>;
+  if (reader?.gm && !s.canAdvance) return <span className="reader-note">GMが読んでいます</span>;
+  return null;
+}
+
+// ---------------------------------------------------------------- テキストウィンドウ
+function TextWindow({ view, act, line, now }: { view: PlayView; act: Act; line: ScriptLineV; now: () => number }) {
+  const s = view.script!;
+  const tw = useTypewriter(line.text, `${line.n}:${line.text}`, view.room.textSpeed);
+  const [backlog, setBacklog] = useState(false);
+  const style = view.room.textWindow ?? 'dark';
+  const hold = useHold(view, now) && view.me.role !== 'gm';
+
+  const advance = () => {
+    if (!tw.done) return tw.complete();
+    if (hold) return;
+    if (s.canAdvance) void act({ t: 'advance', step: s.step }, { silent: true });
+  };
+  useAdvanceKey(advance);
+
   return (
     <>
       <div className={cx('textwin', `textwin-${style}`)} onClick={advance}>
@@ -116,22 +154,16 @@ function TextWindow({ view, act, line }: { view: PlayView; act: Act; line: Scrip
           )}
         </div>
         <div className="textwin-foot">
-          {s.myTurn ? (
-            <span className="turn-badge">あなたの番です（声に出して読んだら「次へ」）</span>
-          ) : reader?.kind === 'char' && readerMember ? (
-            <span className="reader-note">{readerMember}さん（{reader.name}）が読んでいます</span>
-          ) : reader?.kind === 'narrator' && readerMember ? (
-            <span className="reader-note">{readerMember}さんが読んでいます</span>
-          ) : reader?.gm && !s.canAdvance ? (
-            <span className="reader-note">GMが読んでいます</span>
-          ) : null}
+          <ReaderNote view={view} />
           <span className="spacer" />
-          {s.canAdvance && tw.done && <span className="textwin-next">▼</span>}
+          {s.canAdvance && tw.done && !hold && <span className="textwin-next">▼</span>}
         </div>
       </div>
       <Modal open={backlog} onClose={() => setBacklog(false)} title="これまでのセリフ">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {s.lines.map((l) => (
+          {s.lines
+            .filter((l) => l.kind !== 'stop' || (l.mode === 'center' && l.text))
+            .map((l) => (
             <div key={l.n}>
               {l.kind === 'heading' ? (
                 <div style={{ fontWeight: 900, textAlign: 'center', margin: '8px 0' }}>― {stripMarkup(l.text)} ―</div>
@@ -150,6 +182,71 @@ function TextWindow({ view, act, line }: { view: PlayView; act: Act; line: Scrip
         </div>
       </Modal>
     </>
+  );
+}
+
+// ---------------------------------------------------------------- 文字の窓を出さずに止まる（<空白> <全画面:…> <中央:…> <タイトル演出>）
+function StopScreen({ view, act, line, now }: { view: PlayView; act: Act; line: ScriptLineV; now: () => number }) {
+  const s = view.script!;
+  const hold = useHold(view, now) && view.me.role !== 'gm';
+  const advance = () => {
+    if (hold) return;
+    if (s.canAdvance) void act({ t: 'advance', step: s.step }, { silent: true });
+  };
+  useAdvanceKey(advance);
+  const r = view.room;
+  return (
+    <div className={cx('stop-layer', `stop-${line.mode ?? 'blank'}`, s.canAdvance && 'stop-can')} onClick={advance}>
+      {line.mode === 'center' && (
+        <div className="stop-center-text">
+          <RichText inline text={line.text} />
+        </div>
+      )}
+      {line.mode === 'title' && (
+        <div className="stop-title-box">
+          {r.titleBg && <img src={r.titleBg} alt="" draggable={false} />}
+          <div className="stop-title-name">{r.title}</div>
+        </div>
+      )}
+      <div className="stop-foot" onClick={(e) => e.stopPropagation()}>
+        {s.canBack && (
+          <button className="stop-back" onClick={() => void act({ t: 'back' })} title="間違えて「次へ」を押した時に、1つ前に戻します">
+            戻る
+          </button>
+        )}
+        <ReaderNote view={view} />
+        <span className="spacer" />
+        {s.canAdvance && !hold && (
+          <span className="textwin-next" onClick={advance}>
+            ▼
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- カットイン
+function CutinLayer({ cutins, onDone }: { cutins: CutinFx[]; onDone: (id: number) => void }) {
+  const c = cutins[0];
+  useEffect(() => {
+    if (!c) return;
+    const t = setTimeout(() => onDone(c.id), Math.max(0.3, c.seconds ?? 2) * 1000);
+    return () => clearTimeout(t);
+  }, [c?.id]);
+  if (!c) return null;
+  const style = { '--ci-bg': c.color ?? 'rgba(14, 14, 15, 0.92)', '--ci-fg': c.fg ?? '#ffffff', '--ci-dur': `${Math.max(0.3, c.seconds ?? 2)}s` } as CSSProperties;
+  return (
+    <div key={c.id} className={cx('cutin', `cutin-${c.style}`)} style={style} onClick={() => onDone(c.id)}>
+      <div className="cutin-box">
+        {c.image && <img className="cutin-img" src={c.image} alt="" draggable={false} />}
+        {c.text && (
+          <div className="cutin-text">
+            <RichText inline text={c.text} />
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -488,6 +585,8 @@ export function Stage({
   inviteUrl,
   onOpenItem,
   overlay,
+  cutins,
+  onCutinDone,
 }: {
   view: PlayView;
   act: Act;
@@ -496,6 +595,8 @@ export function Stage({
   onOpenItem: (itemId: string) => void;
   /** 画面の一番上に重ねる物（共通の画面のボタン） */
   overlay?: ReactNode;
+  cutins?: CutinFx[];
+  onCutinDone?: (id: number) => void;
 }) {
   const r = view.room;
   const ph = view.phase;
@@ -516,7 +617,12 @@ export function Stage({
   const bg = r.status === 'lobby' ? r.titleBg : (s?.bg ?? view.screen?.bg ?? (ph ? undefined : r.titleBg));
   const lines = s ? s.lines.slice(s.pageStart) : [];
   const line = lines[lines.length - 1];
-  const speakingChar = s?.reader?.charId ?? (line?.kind === 'say' ? line.charId : undefined);
+  const speakingChar = line?.kind === 'say' ? line.charId : undefined;
+  const stop = line?.kind === 'stop' ? line : undefined;
+  const talkAll = !!s?.talk?.includes('*');
+  // 自動で並べる立ち絵（左から出た順）
+  const autoSprites = s ? s.sprites.filter((sp) => sp.pos === 'auto') : [];
+  const autoW = Math.min(34, (100 / Math.max(1, autoSprites.length)) * 1.15);
   const showWindowDim = !!ph && (ph.kind === 'handout' || ph.kind === 'vote' || ph.kind === 'charSelect' || ph.kind === 'free');
 
   return (
@@ -538,17 +644,50 @@ export function Stage({
               onOpenItem={onOpenItem}
             />
           )}
-          {s && s.sprites.length > 0 && (
+          {s && s.sprites.length > 0 && stop?.mode !== 'center' && (
             <div className="layer" style={{ zIndex: 4, pointerEvents: 'none' }}>
-              {s.sprites.map((sp) => (
-                <div key={sp.charId} className={cx('sprite', `sprite-${sp.pos}`, speakingChar && speakingChar !== sp.charId && 'sprite-dim', speakingChar === sp.charId && 'sprite-speaking')}>
-                  {sp.image && <img src={sp.image} alt="" />}
-                </div>
+              {s.sprites.map((sp) => {
+                const ai = autoSprites.indexOf(sp);
+                const dim = !!speakingChar && speakingChar !== sp.charId && !talkAll && !s.talk?.includes(sp.charId);
+                return (
+                  <div
+                    key={sp.charId}
+                    className={cx('sprite', `sprite-${sp.pos}`, dim && 'sprite-dim', speakingChar === sp.charId && 'sprite-speaking')}
+                    style={ai >= 0 ? { left: `${((ai + 0.5) / autoSprites.length) * 100 - autoW / 2}%`, width: `${autoW}%` } : undefined}
+                  >
+                    {sp.image && <img src={sp.image} alt="" />}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {s?.still && (
+            <div className="layer" style={{ zIndex: 4, pointerEvents: 'none' }}>
+              <img key={s.still.url} className={cx('stage-still', s.still.fade && 'stage-still-fade')} src={s.still.url} alt="" draggable={false} />
+            </div>
+          )}
+          {s?.images && s.images.length > 0 && (
+            <div className="layer" style={{ zIndex: 4, pointerEvents: 'none' }}>
+              {s.images.map((im, i) => (
+                <img
+                  key={`${im.url}:${i}`}
+                  className="stage-img"
+                  src={im.url}
+                  alt=""
+                  draggable={false}
+                  style={{ left: `${im.x}%`, top: `${im.y}%`, width: `${im.scale}%` }}
+                />
               ))}
             </div>
           )}
+          {s?.full && (
+            <div className="layer" style={{ zIndex: 5, pointerEvents: 'none', background: '#000' }}>
+              <img className="stage-full" src={s.full} alt="" draggable={false} />
+            </div>
+          )}
           {showWindowDim && <div className="layer stage-dim" style={{ zIndex: 6 }} />}
-          {s && line && !s.choice && <TextWindow key={ph?.id} view={view} act={act} line={line} />}
+          {s && line && !s.choice && !stop && <TextWindow key={ph?.id} view={view} act={act} line={line} now={now} />}
+          {s && stop && !s.choice && <StopScreen view={view} act={act} line={stop} now={now} />}
           {s?.choice && <Choices view={view} act={act} />}
           {s && !line && !s.choice && s.done && (
             <div className="stage-caption">この場面は終わりました。{view.ready.enabled ? '「準備完了」を押してください' : 'GMが次へ進めるのを待っています'}</div>
@@ -591,6 +730,7 @@ export function Stage({
         </button>
       )}
       {overlay}
+      {cutins && onCutinDone && <CutinLayer cutins={cutins} onDone={onCutinDone} />}
     </div>
   );
 }

@@ -13,9 +13,9 @@ import type {
   Variable,
   VarValue,
 } from '../../shared/scenario';
-import { defaultHud, findAsset, findRef, normalizeAnswer, normalizeName } from '../../shared/scenario';
-import type { ScriptOp, ScriptProgram } from '../../shared/script';
-import { compileScript, isDisplayOp } from '../../shared/script';
+import { defaultHud, findAsset, findCharacter, findRef, normalizeAnswer, normalizeName } from '../../shared/scenario';
+import type { DisplayOp, ScriptOp, ScriptProgram } from '../../shared/script';
+import { compileCondition, compileScript, isDisplayOp } from '../../shared/script';
 import type { FxEvent, Role, RoomMode, RoomStatus } from '../../shared/protocol';
 
 export class GameError extends Error {}
@@ -46,21 +46,54 @@ export interface ItemState {
 export interface SpriteState {
   char: string;
   asset?: string;
-  pos: 'left' | 'center' | 'right';
+  pos: 'left' | 'center' | 'right' | 'auto';
+  /** 最後に話した時（自動で並べる立ち絵が多すぎる時、古い物から消す） */
+  last?: number;
 }
 
-export interface ScriptState {
-  phaseId: string;
-  ip: number;
-  shown: number[];
+export interface ScriptImage {
+  asset: string;
+  x?: number;
+  y?: number;
+  scale?: number;
+}
+
+/** 「戻る」で元に戻す見た目の状態 */
+export interface ScriptLook {
   pageStart: number;
   bg: string | null;
   sprites: SpriteState[];
+  reader?: string; // 台本の @読み手 で決めた、地の文を進める人（'anyone' | 'gm' | 'char:ID'）
+  images?: ScriptImage[]; // <画像名> で置いた画像
+  full?: string | null; // <全画面:…>
+  still?: { asset: string; fade?: boolean } | null; // <スチル:…>
+  talk?: string[]; // <会話:…> 話していなくても暗くしないキャラ（'*' = 全員）
+  ctrl?: string; // <進行担当:…> 全部の行を進めるキャラ
+  ctrlTemp?: string; // <進行担当一時:…> 次に出る1行だけ
+  ctrlLine?: string; // 今出ている行の進行担当一時
+}
+
+export interface ScriptState extends ScriptLook {
+  phaseId: string;
+  ip: number;
+  shown: number[];
   done: boolean;
   choice: { ip: number; votes: Record<string, number> } | null;
-  reader?: string; // 台本の @読み手 で決めた、地の文を進める人（'anyone' | 'gm' | 'char:ID'）
+  /** <ウェイト:秒> で「次へ」を押せない時間 */
+  waitUntil?: number;
   /** 「戻る」用：「次へ」を押す前の状態（新しい物が最後）。アイテムや変数が変わる処理をまたいでは戻れない */
-  back?: { by: string; ip: number; shownLen: number; pageStart: number; bg: string | null; sprites: SpriteState[]; reader?: string; bgm: string | null }[];
+  back?: { by: string; ip: number; shownLen: number; bgm: string | null; look: ScriptLook }[];
+}
+
+const LOOK_KEYS = ['pageStart', 'bg', 'sprites', 'reader', 'images', 'full', 'still', 'talk', 'ctrl', 'ctrlTemp', 'ctrlLine'] as const;
+function snapshotLook(s: ScriptState): ScriptLook {
+  const o: Record<string, unknown> = {};
+  for (const k of LOOK_KEYS) if (s[k] !== undefined) o[k] = structuredClone(s[k]);
+  return o as unknown as ScriptLook;
+}
+function restoreLook(s: ScriptState, look: ScriptLook) {
+  for (const k of LOOK_KEYS) delete (s as unknown as Record<string, unknown>)[k];
+  Object.assign(s, structuredClone(look));
 }
 
 export interface VoteState {
@@ -141,6 +174,11 @@ export interface RoomData {
   /** 届け先ごとの一時的な通知（ポップアップ・効果音など）。ブラウザは seq で新しい物だけ受け取る */
   fx?: FxRecord[];
   fxSeq?: number;
+  /** 配ったHO：HOのID → 受け取ったキャラID（'all' = 全員） */
+  hos?: Record<string, string[] | 'all'>;
+  /** 今のフェーズに入った時刻と、もう動いた「時間・合図で動く処理」 */
+  phaseAt?: number;
+  fired?: string[];
 }
 
 export interface FxRecord {
@@ -173,6 +211,15 @@ export interface RoomHooks {
 export interface Ctx {
   actorChar?: string;
   actorMember?: string;
+  /** 文を見ているのがGM・観戦者（「このキャラなら」の条件はどれも当てはまる扱い） */
+  viewerAll?: boolean;
+}
+
+/** 文を見ている人（{自分の名前} や [[if:pc:…]] で使う） */
+export interface TextViewer {
+  charId?: string;
+  memberId?: string;
+  all?: boolean;
 }
 
 export interface Viewer {
@@ -259,6 +306,9 @@ function resetGameState(d: RoomData) {
   }
   d.clicks = {};
   d.votes = {};
+  d.hos = {};
+  d.fired = [];
+  d.phaseAt = undefined;
   d.visited = [];
   d.script = null;
   d.screenBg = null;
@@ -303,6 +353,12 @@ function compare(a: VarValue | undefined, cmp: string, b: VarValue | undefined):
     case '<=':
       return na <= nb;
   }
+  return false;
+}
+
+function onlyCharConds(c: Condition): boolean {
+  if (c.op === 'char') return true;
+  if (c.op === 'and' || c.op === 'or') return c.conds.every(onlyCharConds);
   return false;
 }
 
@@ -399,7 +455,7 @@ export class Room {
   program(ph: Phase): ScriptProgram {
     let p = this.programs.get(ph.id);
     if (!p) {
-      p = compileScript(ph.body ?? '', this.sc);
+      p = compileScript(ph.body ?? '', this.sc, ph);
       this.programs.set(ph.id, p);
     }
     return p;
@@ -425,16 +481,126 @@ export class Room {
     if (mode === 'gm' && this.d.mode === 'gmless') mode = 'anyone';
     return mode === 'char' ? { mode: 'char', charId } : { mode: mode as 'gm' | 'anyone' };
   }
-  /** 台本・説明文の {変数名} と ![](素材) を置き換える */
-  renderText(text: string, charId?: string): string {
-    let out = text.replace(/\{([^{}\n]{1,40})\}/g, (all, name: string) => {
-      const v = findRef(this.sc.variables, name.trim());
-      if (!v) return all;
-      const val = this.getVar(v.id, charId);
-      if (val === undefined) return '―';
-      if (typeof val === 'boolean') return val ? 'はい' : 'いいえ';
-      return String(val);
+  private condCache = new Map<string, Condition>();
+  /** 本文の [[if:…]] の条件（同じ文字列は1回だけ変換する） */
+  textCond(expr: string): Condition {
+    let c = this.condCache.get(expr);
+    if (!c) {
+      c = compileCondition(expr, this.sc).cond;
+      if (this.condCache.size > 500) this.condCache.clear();
+      this.condCache.set(expr, c);
+    }
+    return c;
+  }
+
+  private fmtValue(val: VarValue | undefined) {
+    if (val === undefined) return '―';
+    if (typeof val === 'boolean') return val ? 'はい' : 'いいえ';
+    return String(val);
+  }
+
+  /** [[for:キャラA,キャラB]] がその人に当てはまるか */
+  private forMatches(spec: string, charId?: string) {
+    if (!charId) return false;
+    return spec.split(/[,、]/).some((x) => {
+      const r = x.trim();
+      return !!r && (r === charId || findCharacter(this.sc.characters, r)?.id === charId);
     });
+  }
+
+  /** [[viewpoint]] [[target:キャラ]] … [[fallback]] … [[/viewpoint]] */
+  private renderViewpoints(text: string, v: TextViewer): string {
+    return text.replace(/\[\[viewpoint\]\]\n?([\s\S]*?)\n?\[\[\/viewpoint\]\]/gi, (_all, inner: string) => {
+      const parts: { targets: string | null; body: string }[] = [];
+      const re = /\[\[(target\s*:\s*([^\]]*)|fallback)\]\]\n?/gi;
+      let last = 0;
+      let cur: { targets: string | null; body: string } | null = null;
+      for (const m of inner.matchAll(re)) {
+        if (cur) cur.body = inner.slice(last, m.index).replace(/\n$/, '');
+        cur = { targets: m[2] !== undefined ? m[2] : null, body: '' };
+        parts.push(cur);
+        last = (m.index ?? 0) + m[0].length;
+      }
+      if (cur) cur.body = inner.slice(last).replace(/\n$/, '');
+      if (v.all) {
+        // GM・観戦者には全部を見せる
+        return parts
+          .map((p) => {
+            const label = p.targets === null ? 'ほかの人' : p.targets.split(/[,、]/).map((x) => findCharacter(this.sc.characters, x.trim())?.name ?? x.trim()).join('・');
+            return `［${label}］\n${p.body}`;
+          })
+          .join('\n');
+      }
+      const hit = parts.find((p) => p.targets !== null && this.forMatches(p.targets, v.charId)) ?? parts.find((p) => p.targets === null);
+      return hit?.body ?? '';
+    });
+  }
+
+  /** 投票フェーズの順位（1 = 1位）の選択肢の名前 */
+  private voteRankLabel(phaseRef: string, rank: number): string {
+    const ph = findRef(this.sc.phases, phaseRef);
+    const v = ph ? this.d.votes[ph.id] : undefined;
+    if (!ph || !v) return '―';
+    const opts = this.voteOptions(ph);
+    if (rank === 1 && v.result) return opts.find((o) => o.id === v.result)?.label ?? '―';
+    const counts = opts.map((o) => ({ o, n: Object.values(v.ballots).filter((b) => b === o.id).length })).sort((a, b) => b.n - a.n);
+    return counts[rank - 1]?.o.label ?? '―';
+  }
+
+  /**
+   * 台本・HO・説明文を、見ている人に合わせて仕上げる
+   * [[if:…]] [[for:…]] [[viewpoint]] / {変数名} {{flag:…}} {{変数:…}} {{vote:…:1}} {自分の名前} {プレイヤー名:キャラ}
+   * [[太]] [[赤]] [[アイコン:画像]] / <画像名> / ![](素材)
+   */
+  renderText(text: string, viewer?: string | TextViewer): string {
+    const v: TextViewer = typeof viewer === 'string' ? { charId: viewer } : (viewer ?? {});
+    const ctx: Ctx = { actorChar: v.charId, actorMember: v.memberId, viewerAll: v.all };
+    let out = text;
+    if (out.includes('//')) out = out.replace(/^[ \t]*\/\/.*(?:\n|$)/gm, '');
+    out = out.replace(/[<＜]メモ[:：][^<>＜＞\n]*[>＞]/g, '');
+    if (out.includes('[[')) {
+      out = this.renderViewpoints(out, v);
+      for (let guard = 0; guard < 60; guard++) {
+        const m = /\[\[\s*(if|for)\s*:([^\]]*)\]\]((?:(?!\[\[\s*(?:if|for)\s*:)[\s\S])*?)\[\[\s*\/\1\s*\]\]/i.exec(out);
+        if (!m) break;
+        const show = m[1].toLowerCase() === 'for' ? !!v.all || this.forMatches(m[2], v.charId) : this.evalCond(this.textCond(m[2]), ctx);
+        out = out.slice(0, m.index) + (show ? m[3] : '') + out.slice(m.index + m[0].length);
+      }
+      out = out
+        .replace(/\[\[太\]\]|\[\[\/太\]\]/g, '**')
+        .replace(/\[\[赤\]\]/g, '[赤]')
+        .replace(/\[\[\/赤\]\]/g, '[/赤]')
+        .replace(/\[\[アイコン[:：]([^\]\n]+)\]\]/g, (_a, ref: string) => `![](${ref.trim()})`);
+    }
+    if (out.includes('{')) {
+      out = out.replace(/\{\{\s*(flag|変数|var|vote|input)\s*[:：]([^{}\n]+)\}\}/gi, (_all, kind: string, arg: string) => {
+        const k = kind.toLowerCase();
+        if (k === 'input') return '';
+        if (k === 'vote') {
+          const m = /^(.+?)\s*[:：]\s*(\d+)$/.exec(arg.trim());
+          return m ? this.voteRankLabel(m[1], Number(m[2])) : this.voteRankLabel(arg.trim(), 1);
+        }
+        const vv = findRef(this.sc.variables, arg.trim());
+        return vv ? this.fmtValue(this.getVar(vv.id, v.charId)) : '―';
+      });
+      out = out.replace(/\{自分の名前\}/g, () => this.member(v.memberId)?.name ?? (v.charId ? this.memberOfChar(v.charId)?.name : undefined) ?? 'あなた');
+      out = out.replace(/\{プレイヤー名[:：]([^{}\n]+)\}/g, (all, ref: string) => {
+        const ch = findCharacter(this.sc.characters, ref.trim());
+        return ch ? (this.memberOfChar(ch.id)?.name ?? ch.name) : all;
+      });
+      out = out.replace(/\{([^{}\n]{1,40})\}/g, (all, name: string) => {
+        const vv = findRef(this.sc.variables, name.trim());
+        if (!vv) return all;
+        return this.fmtValue(this.getVar(vv.id, v.charId));
+      });
+    }
+    // HO・資料の文の中の <画像名>
+    if (/[<＜]/.test(out)) {
+      out = out.replace(/[<＜]([^<>＜＞\n]{1,60})[>＞]/g, (all, name: string) => {
+        const a = findAsset(this.sc.assets, name.trim());
+        return a && a.kind === 'image' ? `![](${a.id})` : all;
+      });
+    }
     out = out.replace(/!\[([^\]\n]*)\]\(([^)\n]+)\)/g, (all, alt: string, ref: string) => {
       const url = /^https?:\/\//.test(ref.trim()) ? ref.trim() : this.hooks.mediaUrl(this, ref.trim());
       return url ? `![${alt}](${url})` : all;
@@ -528,6 +694,8 @@ export class Room {
     this.d.startedAt = Date.now();
     this.log('ゲーム開始');
     this.system('ゲームが始まりました');
+    // 最初から配るHO
+    for (const ho of this.sc.handouts ?? []) if (ho.atStart) this.giveHandout(ho.id, 'owner', {}, false);
     this.enterPhase(0);
     this.settle();
   }
@@ -586,6 +754,8 @@ export class Room {
     if (!this.d.visited.includes(ph.id)) this.d.visited.push(ph.id);
     for (const m of this.d.members) m.ready = false;
     const now = Date.now();
+    this.d.phaseAt = now;
+    this.d.fired = [];
     this.d.timer = ph.timer && ph.timer > 0 ? { running: true, endsAt: now + ph.timer * 1000, total: ph.timer * 1000 } : { running: false };
     if (ph.bgm !== undefined) this.d.bgm = ph.bgm;
     this.d.screenBg = null;
@@ -722,6 +892,7 @@ export class Room {
     const ph = this.phase();
     if (!s || !ph || s.done) return;
     const prog = this.program(ph);
+    s.waitUntil = undefined;
     let guard = 0;
     while (s.ip < prog.ops.length) {
       if (guard++ > 20000) {
@@ -730,6 +901,7 @@ export class Room {
       }
       const op = prog.ops[s.ip];
       if (isDisplayOp(op)) {
+        this.showLine(op, s);
         s.shown.push(s.ip);
         s.ip++;
         if (s.shown.length > 600) {
@@ -750,11 +922,63 @@ export class Room {
     s.done = true;
   }
 
+  /** 1行出す時：話したキャラの立ち絵・<進行担当一時> */
+  private showLine(op: DisplayOp, s: ScriptState) {
+    s.ctrlLine = s.ctrlTemp;
+    s.ctrlTemp = undefined;
+    if (op.k === 'say' && op.char) this.speakerSprite(s, op.char, op.expr);
+  }
+
+  /** セリフを言ったキャラの立ち絵（自動で出す設定・表情） */
+  private speakerSprite(s: ScriptState, charId: string, expr?: string) {
+    const ch = this.character(charId);
+    if (!ch) return;
+    const exprAsset = expr ? ch.sprites?.find((x) => normalizeName(x.name) === normalizeName(expr))?.asset : undefined;
+    const cur = s.sprites.find((x) => x.char === charId);
+    const now = s.shown.length + 1;
+    if (cur) {
+      if (exprAsset) cur.asset = exprAsset;
+      cur.last = now;
+      return;
+    }
+    if (!this.sc.look.autoSprite) return;
+    if (!ch.portrait && !exprAsset && !ch.sprites?.length) return;
+    this.addAutoSprite(s, { char: charId, asset: exprAsset, pos: 'auto', last: now });
+  }
+
+  private addAutoSprite(s: ScriptState, sp: SpriteState) {
+    const max = Math.min(8, Math.max(1, Math.round(this.sc.look.maxSprites ?? 4)));
+    s.sprites = s.sprites.filter((x) => x.char !== sp.char);
+    const autos = () => s.sprites.filter((x) => x.pos === 'auto');
+    while (autos().length >= max) {
+      const oldest = autos().reduce((a, b) => ((a.last ?? 0) <= (b.last ?? 0) ? a : b));
+      s.sprites = s.sprites.filter((x) => x !== oldest);
+    }
+    s.sprites.push(sp);
+  }
+
+  /** 次に出る行（カットインの {キャラ名} {セリフ} に使う） */
+  private nextLineOp(s: ScriptState): DisplayOp | undefined {
+    const ph = this.phase();
+    if (!ph) return undefined;
+    const ops = this.program(ph).ops;
+    for (let i = s.ip; i < ops.length && i < s.ip + 50; i++) {
+      const op = ops[i];
+      if (isDisplayOp(op)) return op;
+      if (op.k === 'choice' || op.k === 'jmp' || op.k === 'jmpIfNot') return undefined;
+    }
+    return undefined;
+  }
+
   private execOp(op: ScriptOp, s: ScriptState, silent: boolean) {
     switch (op.k) {
       case 'say':
+        if (silent && op.char) this.speakerSprite(s, op.char, op.expr);
+        s.ip++;
+        return;
       case 'narr':
       case 'heading':
+      case 'stop':
       case 'choice':
         s.ip++;
         return;
@@ -771,23 +995,94 @@ export class Room {
         s.ip++;
         return;
       case 'se':
-        if (!silent) this.playSe(op.asset, 'all');
+        if (!silent) {
+          const url = this.mediaUrl(op.asset);
+          if (url) this.hooks.fx(this, 'all', { kind: 'se', url, key: op.asset, wait: op.wait, voice: op.voice, step: s.shown.length + 1 });
+        }
+        s.ip++;
+        return;
+      case 'sestop':
+        if (!silent) this.hooks.fx(this, 'all', { kind: 'sestop', key: op.asset });
         s.ip++;
         return;
       case 'show':
-        s.sprites = s.sprites.filter((x) => x.char !== op.char && x.pos !== op.pos);
-        s.sprites.push({ char: op.char, asset: op.asset, pos: op.pos });
+        if (op.pos === 'auto') {
+          const cur = s.sprites.find((x) => x.char === op.char);
+          if (cur) {
+            if (op.asset) cur.asset = op.asset;
+          } else this.addAutoSprite(s, { char: op.char, asset: op.asset, pos: 'auto', last: s.shown.length });
+        } else {
+          s.sprites = s.sprites.filter((x) => x.char !== op.char && x.pos !== op.pos);
+          s.sprites.push({ char: op.char, asset: op.asset, pos: op.pos });
+        }
         s.ip++;
         return;
       case 'hide':
         s.sprites = op.char === '*' ? [] : s.sprites.filter((x) => x.char !== op.char);
+        if (op.char === '*') s.talk = undefined;
         s.ip++;
         return;
+      case 'talk': {
+        let t = new Set(s.talk ?? []);
+        if (op.chars === '*') t = op.on ? new Set(['*']) : new Set();
+        else for (const c of op.chars) op.on ? t.add(c) : t.delete(c);
+        s.talk = t.size ? [...t] : undefined;
+        s.ip++;
+        return;
+      }
+      case 'img': {
+        const imgs = (s.images ??= []);
+        if (!imgs.some((x) => x.asset === op.asset)) imgs.push({ asset: op.asset, x: op.x, y: op.y, scale: op.scale });
+        s.ip++;
+        return;
+      }
+      case 'imgOff':
+        s.images = (s.images ?? []).filter((x) => x.asset !== op.asset);
+        if (!s.images.length) s.images = undefined;
+        s.ip++;
+        return;
+      case 'full':
+        s.full = op.asset ?? undefined;
+        s.ip++;
+        return;
+      case 'still':
+        s.still = op.asset ? { asset: op.asset, fade: op.fade } : undefined;
+        s.ip++;
+        return;
+      case 'wait':
+        if (!silent) s.waitUntil = Date.now() + op.seconds * 1000;
+        s.ip++;
+        return;
+      case 'ctrl':
+        if (op.temp) s.ctrlTemp = op.who;
+        else s.ctrl = op.who === 'default' ? undefined : op.who;
+        s.ip++;
+        return;
+      case 'cue': {
+        s.ip++;
+        if (silent) return;
+        const ph = this.phase();
+        const t = ph?.triggers?.find((x) => normalizeName(x.name) === normalizeName(op.name));
+        // 台本の合図はフェーズに入るたびに1回だけ（読み直し・戻るでは動かない）
+        if (t && !(this.d.fired ?? []).includes(t.id)) {
+          this.scriptSideEffect = true;
+          this.fireTrigger(t);
+        }
+        return;
+      }
+      case 'cutin': {
+        s.ip++;
+        if (silent) return;
+        const next = this.nextLineOp(s);
+        const speaker = next?.k === 'say' ? { name: next.name, text: next.text.replace(/^[「『]|[」』]$/g, '') } : undefined;
+        this.showCutin(op.name, op.text, {}, 'all', speaker);
+        return;
+      }
       case 'act': {
         s.ip++;
         const d = op.action.do;
-        if (silent && (d === 'show' || d === 'se' || d === 'discord' || d === 'goto' || d === 'next')) return;
-        if (d !== 'se' && d !== 'show') this.scriptSideEffect = true;
+        if (silent && (d === 'show' || d === 'se' || d === 'discord' || d === 'goto' || d === 'next' || d === 'cutin')) return;
+        if (d !== 'se' && d !== 'show' && d !== 'cutin') this.scriptSideEffect = true;
         this.runAction(op.action, {});
         return;
       }
@@ -817,13 +1112,26 @@ export class Room {
     if (!s || !ph || s.done || s.choice) return undefined;
     const op = this.currentLineOp();
     if (!op) return undefined;
-    if (op.k === 'say' && op.char && this.character(op.char)?.playable) {
+    // <進行担当:…>：決めたキャラのPLが全部の行を進める（その人がいる時）
+    const ctrl = s.ctrlLine ?? s.ctrl;
+    const ctrlMem = ctrl ? this.memberOfChar(ctrl) : undefined;
+    if (ctrl && ctrlMem) {
+      const speaking = op.k === 'say' && op.char === ctrl;
+      return { kind: speaking ? 'char' : 'narrator', charId: op.k === 'say' ? op.char : undefined, memberId: ctrlMem.id, name: op.k === 'say' ? op.name : 'ナレーション' };
+    }
+    const ch = op.k === 'say' ? this.character(op.char) : undefined;
+    if (op.k === 'say' && op.char && ch?.playable) {
       // キャラのセリフは、そのキャラのPLが進める
       const mem = this.memberOfChar(op.char);
       return { kind: 'char', charId: op.char, memberId: mem?.id, name: op.name };
     }
     // 地の文・NPCのセリフは、作者が決めた人
     const base = { kind: 'narrator' as const, charId: op.k === 'say' ? op.char : undefined, name: op.k === 'say' ? op.name : 'ナレーション' };
+    // NPCごとに読むPLが決まっていれば、その人（GMがいる部屋ではGM）
+    if (ch && !ch.playable && ch.reader && this.d.mode === 'gmless' && !s.reader) {
+      const mem = this.memberOfChar(ch.reader);
+      if (mem) return { ...base, memberId: mem.id };
+    }
     const n = this.narratorOf(ph);
     if (n.mode === 'char') return { ...base, memberId: this.memberOfChar(n.charId)?.id };
     return n.mode === 'anyone' ? { ...base, anyone: true } : { ...base, gm: true };
@@ -849,7 +1157,8 @@ export class Room {
       if (step != null && step !== s.shown.length) return;
       if (s.choice) throw new GameError('選択肢を選んでください');
       if (!this.canAdvanceLine(m)) throw new GameError('今はあなたの番ではありません');
-      const snap = { by: m.id, ip: s.ip, shownLen: s.shown.length, pageStart: s.pageStart, bg: s.bg, sprites: s.sprites.map((x) => ({ ...x })), reader: s.reader, bgm: this.d.bgm };
+      if (s.waitUntil && Date.now() < s.waitUntil - 300 && m.role !== 'gm') throw new GameError('少し待ってから進めてください');
+      const snap = { by: m.id, ip: s.ip, shownLen: s.shown.length, bgm: this.d.bgm, look: snapshotLook(s) };
       this.scriptSideEffect = false;
       this.stepScript();
       if (this.d.script === s) s.back = this.scriptSideEffect || this.pendingJump ? [] : [...(s.back ?? []), snap].slice(-10);
@@ -878,12 +1187,12 @@ export class Room {
     s.back!.pop();
     s.ip = last.ip;
     s.shown = s.shown.slice(0, last.shownLen);
-    s.pageStart = last.pageStart;
-    s.bg = last.bg;
-    s.sprites = last.sprites;
-    s.reader = last.reader;
+    // 以前の形で保存された「戻る」にも対応する
+    const legacy = last as unknown as Partial<ScriptLook>;
+    restoreLook(s, last.look ?? { pageStart: legacy.pageStart ?? s.pageStart, bg: legacy.bg ?? null, sprites: legacy.sprites ?? [], reader: legacy.reader });
     s.done = false;
     s.choice = null;
+    s.waitUntil = undefined;
     this.d.bgm = last.bgm;
     this.settle();
   }
@@ -1472,6 +1781,21 @@ export class Room {
       }
       case 'vote':
         return this.d.votes[c.phase]?.result === c.option;
+      case 'ballot':
+        return this.d.votes[c.phase]?.ballots[c.char] === c.option;
+      case 'mode':
+        return this.d.mode === c.mode;
+      case 'char':
+        if (ctx.viewerAll) return true;
+        return !!ctx.actorChar && ctx.actorChar === c.char;
+      case 'hasHo': {
+        const to = this.d.hos?.[c.handout];
+        if (!to) return false;
+        if (to === 'all') return true;
+        if (!c.char || c.char === 'any') return to.length > 0;
+        const target = c.char === 'actor' ? ctx.actorChar : c.char;
+        return !!target && to.includes(target);
+      }
       case 'clicked': {
         const keys = Object.keys(this.d.clicks).filter((k) => k.slice(k.lastIndexOf(':') + 1) === c.element);
         const all = keys.flatMap((k) => this.d.clicks[k]);
@@ -1490,6 +1814,8 @@ export class Room {
       case 'or':
         return c.conds.some((x) => this.evalCond(x, ctx));
       case 'not':
+        // GM・観戦者には「このキャラなら」「このキャラでなければ」のどちらも見せる
+        if (ctx.viewerAll && onlyCharConds(c.cond)) return true;
         return !this.evalCond(c.cond, ctx);
     }
     return false;
@@ -1589,12 +1915,160 @@ export class Room {
         if (a.mute && a.mute !== 'keep') this.hooks.discord(this, { type: 'mute', on: a.mute === 'all' });
         if (a.message) this.hooks.discord(this, { type: 'message', text: this.renderText(a.message) });
         return;
+      case 'handout':
+        this.giveHandout(a.handout, a.to ?? 'owner', ctx, true);
+        return;
+      case 'cutin':
+        this.showCutin(a.cutin, a.text, ctx, a.to ?? 'all', undefined, a.image);
+        return;
+      case 'random': {
+        let value: VarValue;
+        if (a.kind === 'lottery') {
+          const items = (a.items ?? []).map((x) => x.trim()).filter(Boolean);
+          if (!items.length) return;
+          value = items[Math.floor(Math.random() * items.length)];
+        } else value = 1 + Math.floor(Math.random() * Math.min(10000, Math.max(2, Math.round(a.sides ?? 6))));
+        for (const c of this.varTargets(a.var, a.char, ctx)) this.setVar(a.var, value, c);
+        const who = ctx.actorMember ? this.member(ctx.actorMember) : undefined;
+        const label = a.kind === 'lottery' ? 'くじ引き' : `ダイス（1D${a.sides ?? 6}）`;
+        this.log(`${who ? `${this.displayName(who)}の` : ''}${label}：${value}`);
+        if (a.show !== false) this.hooks.fx(this, 'all', { kind: 'popup', title: label, text: `${who ? `${this.displayName(who)}：` : ''}**${value}**` });
+        return;
+      }
     }
   }
 
   playSe(assetRef: string, to: string[] | 'all') {
     const url = this.mediaUrl(assetRef);
-    if (url) this.hooks.fx(this, to, { kind: 'se', url });
+    if (url) this.hooks.fx(this, to, { kind: 'se', url, key: assetRef });
+  }
+
+  // -------------------------------------------------------------------
+  // HO（あとから配る物）
+  // -------------------------------------------------------------------
+  /** to: 'owner'(持ち主。いなければ全員) | 'all' | 'actor' | キャラID */
+  giveHandout(hoId: string, to: string, ctx: Ctx, notify: boolean) {
+    const ho = (this.sc.handouts ?? []).find((h) => h.id === hoId);
+    if (!ho) return;
+    let targets: string[] | 'all';
+    if (to === 'all') targets = 'all';
+    else if (to === 'actor') targets = ctx.actorChar ? [ctx.actorChar] : [];
+    else if (to === 'owner' || !to) targets = ho.char && this.character(ho.char) ? [ho.char] : 'all';
+    else targets = this.character(to) ? [to] : [];
+    if (targets !== 'all' && !targets.length) return;
+    const hos = (this.d.hos ??= {});
+    const cur = hos[hoId];
+    hos[hoId] = targets === 'all' || cur === 'all' ? 'all' : [...new Set([...(cur ?? []), ...targets])];
+    this.log(`HO「${ho.name}」を配りました（${targets === 'all' ? '全員' : targets.map((c) => this.charName(c)).join('、')}）`, { gmOnly: true });
+    if (!notify) return;
+    if (targets === 'all') this.hooks.fx(this, 'all', { kind: 'popup', title: `HO「${ho.name}」`, text: this.renderText(ho.text) });
+    else
+      for (const c of targets) {
+        const mem = this.memberOfChar(c);
+        if (mem) this.hooks.fx(this, [mem.id], { kind: 'popup', title: `HO「${ho.name}」`, text: this.renderText(ho.text, { charId: c, memberId: mem.id }) });
+      }
+  }
+
+  /** 見ている人がそのHOを持っているか（GMは全部） */
+  hoVisible(hoId: string, v: TextViewer & { gm?: boolean }): boolean {
+    const to = this.d.hos?.[hoId];
+    if (v.gm || this.d.revealAll) return true;
+    if (!to) return false;
+    if (to === 'all') return true;
+    return !!v.charId && to.includes(v.charId);
+  }
+
+  // -------------------------------------------------------------------
+  // カットイン
+  // -------------------------------------------------------------------
+  showCutin(ref: string | undefined, text: string | undefined, ctx: Ctx, to: string, speaker?: { name: string; text: string }, image?: string) {
+    const tpl = ref ? (this.sc.cutins ?? []).find((t) => t.id === ref || normalizeName(t.name) === normalizeName(ref)) : undefined;
+    const fill = (s: string) =>
+      s
+        .replace(/\{キャラ名\}/g, speaker?.name ?? '')
+        .replace(/\{セリフ\}/g, text ?? speaker?.text ?? '')
+        .replace(/\{文字\}/g, text ?? '')
+        .replace(/\{フェーズ名\}/g, this.phase()?.name ?? '');
+    const body = tpl ? fill(tpl.text ?? '{文字}') : (text ?? ref ?? '');
+    const targets = this.fxTargets(to, ctx);
+    this.hooks.fx(this, targets, {
+      kind: 'cutin',
+      style: tpl?.style ?? 'band',
+      text: this.renderText(body),
+      image: this.mediaUrl(tpl?.image ?? image),
+      color: tpl?.color,
+      fg: tpl?.fg,
+      seconds: tpl?.seconds,
+    });
+    if (tpl?.se) this.playSe(tpl.se, targets);
+  }
+
+  // -------------------------------------------------------------------
+  // 時間・合図で動く処理
+  // -------------------------------------------------------------------
+  fireTrigger(t: NonNullable<Phase['triggers']>[number], byCue = false) {
+    const fired = (this.d.fired ??= []);
+    if (!byCue && fired.includes(t.id)) return;
+    if (!fired.includes(t.id)) fired.push(t.id);
+    if (!this.evalCond(t.cond, {})) return;
+    this.log(`処理「${t.name}」が動きました`, { gmOnly: true });
+    this.runActions(t.actions, {});
+  }
+
+  /** 時間で動く処理を確かめる（tick から呼ぶ） */
+  private checkTriggers(now: number) {
+    const ph = this.phase();
+    if (!ph?.triggers?.length || this.d.status !== 'playing' || this.pendingJump) return false;
+    const fired = this.d.fired ?? [];
+    let any = false;
+    for (const t of ph.triggers) {
+      if (t.when === 'cue' || fired.includes(t.id)) continue;
+      let due = false;
+      if (t.when === 'elapsed') due = !!this.d.phaseAt && now - this.d.phaseAt >= (t.seconds ?? 0) * 1000;
+      else if (t.when === 'remaining') {
+        const tm = this.d.timer;
+        const left = tm.running && tm.endsAt ? tm.endsAt - now : tm.remaining;
+        due = left != null && tm.total != null && left <= (t.seconds ?? 0) * 1000 && (tm.running || left === 0);
+      }
+      if (!due) continue;
+      this.fireTrigger(t);
+      any = true;
+      if (this.pendingJump || this.phase() !== ph) break;
+    }
+    return any;
+  }
+
+  /** 次にサーバーが時計を見るべき時刻（タイマーの終わり・時間で動く処理） */
+  nextDue(): number | null {
+    if (this.d.status !== 'playing') return null;
+    const t = this.d.timer;
+    let next = t.running && t.endsAt ? t.endsAt : Infinity;
+    const ph = this.phase();
+    const fired = this.d.fired ?? [];
+    for (const tr of ph?.triggers ?? []) {
+      if (tr.when === 'cue' || fired.includes(tr.id)) continue;
+      if (tr.when === 'elapsed' && this.d.phaseAt) next = Math.min(next, this.d.phaseAt + (tr.seconds ?? 0) * 1000);
+      if (tr.when === 'remaining' && t.running && t.endsAt) next = Math.min(next, t.endsAt - (tr.seconds ?? 0) * 1000);
+    }
+    return Number.isFinite(next) ? next : null;
+  }
+
+  /** GMが合図・処理を手で動かす */
+  gmFire(by: Member, triggerId: string) {
+    if (!this.isGm(by)) throw new GameError('GMだけが操作できます');
+    const t = this.phase()?.triggers?.find((x) => x.id === triggerId);
+    if (!t) throw new GameError('その処理はこのフェーズにありません');
+    this.fireTrigger(t, true);
+    this.settle();
+  }
+
+  /** GMがHOを手で配る（to: 'owner' | 'all' | キャラID） */
+  gmHandout(by: Member, hoId: string, to: string) {
+    if (!this.isGm(by)) throw new GameError('GMだけが操作できます');
+    if (!(this.sc.handouts ?? []).some((h) => h.id === hoId)) throw new GameError('そのHOはありません');
+    if (this.d.status === 'lobby') throw new GameError('ゲームが始まってから配れます');
+    this.giveHandout(hoId, to, {}, true);
+    this.settle();
   }
 
   // -------------------------------------------------------------------
@@ -1638,6 +2112,7 @@ export class Room {
   }
 
   tick(now: number) {
+    if (this.checkTriggers(now)) this.settle();
     const t = this.d.timer;
     if (!t.running || !t.endsAt || now < t.endsAt) return;
     this.d.timer = { running: false, remaining: 0, total: t.total };

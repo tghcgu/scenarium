@@ -13,6 +13,16 @@ export interface PopupFx {
   item?: ItemV;
 }
 
+export interface CutinFx {
+  id: number;
+  style: 'band' | 'slash' | 'card' | 'center';
+  text: string;
+  image?: string;
+  color?: string;
+  fg?: string;
+  seconds?: number;
+}
+
 export type ConnStatus = 'connecting' | 'connected' | 'disconnected' | 'kicked' | 'notMember' | 'notFound';
 
 interface Payload {
@@ -27,6 +37,7 @@ const POLL_MS = 1500;
 const HIDDEN_POLL_MS = 5000;
 const FULL_REFRESH_MS = 20000;
 let popupSeq = 0;
+let cutinSeq = 0;
 
 /** opts.as：その参加者の視点で見る（テストプレイで並べた画面）。pane：並べた画面ではお知らせ・効果音を出さない（重なるので） */
 export function useRoom(code: string, enabled: boolean, opts: { as?: string; pane?: boolean } = {}) {
@@ -34,6 +45,9 @@ export function useRoom(code: string, enabled: boolean, opts: { as?: string; pan
   const [view, setView] = useState<PlayView | null>(null);
   const [status, setStatus] = useState<ConnStatus>('connecting');
   const [popups, setPopups] = useState<PopupFx[]>([]);
+  const [cutins, setCutins] = useState<CutinFx[]>([]);
+  const viewRef = useRef<PlayView | null>(null);
+  const actRef = useRef<((a: ClientAction, o?: { silent?: boolean }) => Promise<Ack>) | null>(null);
   const [viewAs, setViewAsState] = useState<string | undefined>(undefined);
   const s = useRef({ version: -1, lastFx: -1, offset: 0, wasMember: false, viewAs: opts.as, busy: false, fullAt: 0, wake: () => {} });
 
@@ -42,7 +56,26 @@ export function useRoom(code: string, enabled: boolean, opts: { as?: string; pan
     else if (f.kind === 'toast') {
       if (!pane) toast(f.text, f.level);
     } else if (f.kind === 'se') {
-      if (!pane) audio.se(f.url);
+      if (pane) return;
+      const step = f.step;
+      audio.se(f.url, {
+        key: f.key,
+        block: !!f.wait || f.voice === 'block',
+        step: f.voice === 'block' || f.voice === 'skip' ? step : undefined,
+        // ボイスが終わったら次へ（同時に何人が送っても、サーバーは1回だけ進める）
+        onEnd:
+          f.voice === 'block' && step != null
+            ? () => {
+                const sc = viewRef.current?.script;
+                if (sc && sc.step === step && sc.canAdvance && !sc.done && !sc.choice) void actRef.current?.({ t: 'advance', step }, { silent: true });
+              }
+            : undefined,
+      });
+    } else if (f.kind === 'sestop') {
+      if (!pane) audio.stopSe(f.key);
+    } else if (f.kind === 'cutin') {
+      const { kind: _k, ...rest } = f;
+      setCutins((c) => [...c.slice(-2), { id: ++cutinSeq, ...rest }]);
     } else if (f.kind === 'kicked') setStatus('kicked');
   }, [pane]);
 
@@ -54,6 +87,8 @@ export function useRoom(code: string, enabled: boolean, opts: { as?: string; pan
       if (p.view) {
         st.offset = p.view.serverTime - Date.now();
         st.wasMember = true;
+        viewRef.current = p.view;
+        if (!pane) audio.stepChanged(p.view.script?.step);
         setView(p.view);
       }
       for (const f of p.fx ?? []) {
@@ -63,7 +98,7 @@ export function useRoom(code: string, enabled: boolean, opts: { as?: string; pan
       }
       if (p.fxSeq != null && p.fxSeq > st.lastFx) st.lastFx = p.fxSeq;
     },
-    [handleFx],
+    [handleFx, pane],
   );
 
   useEffect(() => {
@@ -151,6 +186,8 @@ export function useRoom(code: string, enabled: boolean, opts: { as?: string; pan
     [code, apply, pane],
   );
 
+  actRef.current = act;
+
   const setViewAs = useCallback((memberId: string | undefined) => {
     s.current.viewAs = memberId;
     s.current.version = -1;
@@ -160,8 +197,9 @@ export function useRoom(code: string, enabled: boolean, opts: { as?: string; pan
 
   const now = useCallback(() => Date.now() + s.current.offset, []);
   const dismissPopup = useCallback((id: number) => setPopups((p) => p.filter((x) => x.id !== id)), []);
+  const dismissCutin = useCallback((id: number) => setCutins((c) => c.filter((x) => x.id !== id)), []);
 
-  return { view, status, act, now, popups, dismissPopup, viewAs, setViewAs };
+  return { view, status, act, now, popups, dismissPopup, cutins, dismissCutin, viewAs, setViewAs };
 }
 
 export type RoomHandle = ReturnType<typeof useRoom>;

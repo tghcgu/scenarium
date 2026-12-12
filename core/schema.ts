@@ -11,9 +11,13 @@ export const ConditionZ: z.ZodType<Condition> = z.lazy(() =>
     z.object({ op: z.literal('var'), var: z.string(), cmp: Cmp.optional(), value: VarValue.optional(), char: z.string().optional() }),
     z.object({ op: z.literal('has'), item: z.string(), char: z.string().optional() }),
     z.object({ op: z.literal('vote'), phase: z.string(), option: z.string() }),
+    z.object({ op: z.literal('ballot'), phase: z.string(), char: z.string(), option: z.string() }),
     z.object({ op: z.literal('clicked'), element: z.string(), char: z.string().optional() }),
     z.object({ op: z.literal('visited'), phase: z.string() }),
     z.object({ op: z.literal('at'), location: z.string(), char: z.string().optional() }),
+    z.object({ op: z.literal('mode'), mode: z.enum(['gm', 'gmless']) }),
+    z.object({ op: z.literal('char'), char: z.string() }),
+    z.object({ op: z.literal('hasHo'), handout: z.string(), char: z.string().optional() }),
     z.object({ op: z.literal('and'), conds: z.array(ConditionZ) }),
     z.object({ op: z.literal('or'), conds: z.array(ConditionZ) }),
     z.object({ op: z.literal('not'), cond: ConditionZ }),
@@ -49,6 +53,23 @@ export const ActionZ: z.ZodType<Action> = z.lazy(() =>
       voice: z.enum(['keep', 'main', 'private']).optional(),
       mute: z.enum(['keep', 'all', 'none']).optional(),
       message: z.string().optional(),
+    }),
+    z.object({ do: z.literal('handout'), handout: z.string(), to: z.string().optional() }),
+    z.object({
+      do: z.literal('cutin'),
+      cutin: z.string().optional(),
+      text: z.string().optional(),
+      image: z.string().optional(),
+      to: z.string().optional(),
+    }),
+    z.object({
+      do: z.literal('random'),
+      var: z.string(),
+      kind: z.enum(['dice', 'lottery']),
+      sides: z.number().int().min(2).max(1000).optional(),
+      items: z.array(z.string()).optional(),
+      char: z.string().optional(),
+      show: z.boolean().optional(),
     }),
   ]),
 );
@@ -132,6 +153,18 @@ const PhaseZ = z.looseObject({
   discord: z
     .looseObject({ voice: z.enum(['keep', 'main', 'private']), mute: z.enum(['keep', 'all', 'none']), message: z.string().optional() })
     .optional(),
+  triggers: z
+    .array(
+      z.looseObject({
+        id: Id,
+        name: z.string(),
+        when: z.enum(['elapsed', 'remaining', 'cue']),
+        seconds: z.number().min(0).max(86400).optional(),
+        cond: ConditionZ.nullable().optional(),
+        actions: z.array(ActionZ),
+      }),
+    )
+    .optional(),
 });
 
 export const ScenarioZ = z.looseObject({
@@ -156,6 +189,10 @@ export const ScenarioZ = z.looseObject({
     accent: z.string().optional(),
     font: z.enum(['gothic', 'mincho']).optional(),
     textWindow: z.enum(['dark', 'light', 'glass']).optional(),
+    textUnit: z.enum(['line', 'paragraph']).optional(),
+    autoSprite: z.boolean().optional(),
+    maxSprites: z.number().int().min(1).max(8).optional(),
+    textSpeed: z.number().min(0).max(200).optional(),
   }),
   assets: z.array(z.looseObject({ id: Id, name: z.string(), kind: z.enum(['image', 'audio']), file: z.string() })),
   characters: z.array(
@@ -166,11 +203,13 @@ export const ScenarioZ = z.looseObject({
       aliases: z.array(z.string()).optional(),
       color: z.string().optional(),
       portrait: z.string().optional(),
+      face: z.string().optional(),
       sprites: z.array(z.object({ name: z.string(), asset: z.string() })).optional(),
       profile: z.string().optional(),
       handout: z.string().optional(),
       goals: z.string().optional(),
       playable: z.boolean(),
+      reader: z.string().optional(),
     }),
   ),
   items: z.array(
@@ -211,6 +250,24 @@ export const ScenarioZ = z.looseObject({
       }),
     )
     .optional(),
+  handouts: z
+    .array(z.looseObject({ id: Id, name: z.string(), char: z.string().optional(), text: z.string(), atStart: z.boolean().optional() }))
+    .optional(),
+  cutins: z
+    .array(
+      z.looseObject({
+        id: Id,
+        name: z.string(),
+        style: z.enum(['band', 'slash', 'card', 'center']),
+        text: z.string().optional(),
+        image: z.string().optional(),
+        se: z.string().optional(),
+        color: z.string().optional(),
+        fg: z.string().optional(),
+        seconds: z.number().min(0.3).max(30).optional(),
+      }),
+    )
+    .optional(),
 });
 
 export function validateScenario(input: unknown): { ok: true; scenario: Scenario } | { ok: false; errors: string[] } {
@@ -238,6 +295,9 @@ export function validateScenario(input: unknown): { ok: true; scenario: Scenario
   dup('変数', sc.variables.map((v) => v.id));
   dup('素材', sc.assets.map((a) => a.id));
   dup('場所', (sc.locations ?? []).map((l) => l.id));
+  dup('HO', (sc.handouts ?? []).map((h) => h.id));
+  dup('カットイン', (sc.cutins ?? []).map((c) => c.id));
+  for (const p of sc.phases) dup(`フェーズ「${p.name}」の時間で動く処理`, (p.triggers ?? []).map((t) => t.id));
   sc.locations ??= [];
   if (errors.length) return { ok: false, errors };
   return { ok: true, scenario: sc };

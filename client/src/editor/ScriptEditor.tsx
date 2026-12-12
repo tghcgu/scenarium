@@ -6,20 +6,50 @@ import { compileScript, NOTATION, type ScriptOp } from '../../../shared/script';
 import { RichText } from '../ui/RichText';
 import { useEd } from './context';
 
-function opSummary(op: ScriptOp, lookup: { asset: (id: string | null) => string; item: (id: string) => string; char: (id: string) => string; phase: (id: string) => string }): string {
+const STOP_LABEL = { blank: '何もない画面で止まる', full: '全画面の画像で止まる', center: '真ん中に文字', title: 'タイトル演出' } as const;
+
+function opSummary(
+  op: ScriptOp,
+  lookup: { asset: (id: string | null) => string; item: (id: string) => string; char: (id: string) => string; phase: (id: string) => string; ho: (id: string) => string },
+): string {
   switch (op.k) {
     case 'page':
       return '改ページ';
     case 'bg':
-      return `背景 → ${lookup.asset(op.asset)}`;
+      return op.asset ? `背景 → ${lookup.asset(op.asset)}` : '背景を元に戻す';
     case 'bgm':
-      return `BGM → ${lookup.asset(op.asset)}`;
+      return op.asset ? `BGM → ${lookup.asset(op.asset)}` : 'BGMを止める';
     case 'se':
-      return `効果音 ${lookup.asset(op.asset)}`;
+      if (op.voice) return `ボイス ${lookup.asset(op.asset)}${op.voice === 'skip' ? '（途中で次へ）' : op.voice === 'keep' ? '（流し続ける）' : '（終わったら次へ）'}`;
+      return `効果音 ${lookup.asset(op.asset)}${op.wait ? '（終わるまで待つ）' : ''}`;
+    case 'sestop':
+      return op.asset ? `効果音を止める ${lookup.asset(op.asset)}` : '効果音を全部止める';
     case 'show':
-      return `立ち絵 ${lookup.char(op.char)}（${{ left: '左', center: '中央', right: '右' }[op.pos]}）`;
+      return `立ち絵 ${lookup.char(op.char)}${op.pos === 'auto' ? '' : `（${{ left: '左', center: '中央', right: '右' }[op.pos]}）`}`;
     case 'hide':
       return op.char === '*' ? '立ち絵を全部消す' : `立ち絵を消す ${lookup.char(op.char)}`;
+    case 'talk':
+      return `${op.on ? '会話' : '会話終わり'} ${op.chars === '*' ? '全員' : op.chars.map((c) => lookup.char(c)).join('・')}`;
+    case 'img':
+      return `画像 ${lookup.asset(op.asset)}${op.x != null || op.y != null || op.scale != null ? `（x=${op.x ?? 50} y=${op.y ?? 40} 大きさ${op.scale ?? 40}）` : ''}`;
+    case 'imgOff':
+      return op.asset === '*' ? '画像を全部消す' : `画像を消す ${lookup.asset(op.asset)}`;
+    case 'full':
+      return op.asset ? `全画面 ${lookup.asset(op.asset)}` : '全画面を消す';
+    case 'still':
+      return op.asset ? `スチル ${lookup.asset(op.asset)}${op.fade ? '（ふわっ）' : ''}` : `スチルを消す${op.fade ? '（ふわっ）' : ''}`;
+    case 'wait':
+      return `${op.seconds}秒待つ`;
+    case 'ctrl':
+      return op.who === 'default' ? '進行担当を元に戻す' : `進行担当${op.temp ? '（この行だけ）' : ''} → ${lookup.char(op.who)}`;
+    case 'cue':
+      return `合図「${op.name}」`;
+    case 'cutin':
+      return `カットイン「${op.name}」${op.text ? ` ${op.text}` : ''}`;
+    case 'reader':
+      return op.who === 'default' ? '読み手を元に戻す' : op.who === 'anyone' ? '読み手 → 誰でも' : op.who === 'gm' ? '読み手 → GM' : `読み手 → ${lookup.char(op.who.replace(/^char:/, ''))}`;
+    case 'stop':
+      return STOP_LABEL[op.mode] + (op.text ? `「${op.text}」` : '');
     case 'jmpIfNot':
       return 'もし…';
     case 'jmp':
@@ -47,6 +77,12 @@ function opSummary(op: ScriptOp, lookup: { asset: (id: string | null) => string;
           return `タイマー ${a.op} ${a.seconds ?? ''}`;
         case 'discord':
           return `Discord ${a.voice ?? ''} ${a.mute ?? ''} ${a.message ?? ''}`;
+        case 'handout':
+          return `HO配布 ${lookup.ho(a.handout)} → ${a.to === 'all' ? '全員' : !a.to || a.to === 'owner' ? '持ち主' : lookup.char(a.to)}`;
+        case 'move':
+          return `移動 → ${a.location}`;
+        case 'bgm':
+          return a.asset ? `BGM → ${lookup.asset(a.asset)}` : 'BGMを止める';
         default:
           return a.do;
       }
@@ -63,7 +99,8 @@ export function ScriptEditor({ phase, phaseIndex }: { phase: Phase; phaseIndex: 
   const gutterRef = useRef<HTMLDivElement>(null);
   const [cursorLine, setCursorLine] = useState(1);
   const src = phase.body ?? '';
-  const prog = useMemo(() => compileScript(src, sc), [src, sc]);
+  const prog = useMemo(() => compileScript(src, sc, phase), [src, sc, phase]);
+  const paragraph = sc.look.textUnit === 'paragraph';
   const lineCount = src.split('\n').length;
   const errLines = new Set(prog.errors.map((e) => e.line));
 
@@ -113,6 +150,7 @@ export function ScriptEditor({ phase, phaseIndex }: { phase: Phase; phaseIndex: 
     item: (id: string) => sc.items.find((i) => i.id === id)?.name ?? id,
     char: (id: string) => sc.characters.find((c) => c.id === id)?.name ?? id,
     phase: (id: string) => sc.phases.find((p) => p.id === id)?.name ?? id,
+    ho: (id: string) => (sc.handouts ?? []).find((h) => h.id === id)?.name ?? id,
   };
   const groups = [...new Set(NOTATION.map((n) => n.group))];
   const shortName = (name: string) => {
@@ -168,7 +206,11 @@ export function ScriptEditor({ phase, phaseIndex }: { phase: Phase; phaseIndex: 
             onScroll={(e) => {
               if (gutterRef.current) gutterRef.current.scrollTop = (e.target as HTMLTextAreaElement).scrollTop;
             }}
-            placeholder={'ナレーション「ここに台本を書きます」\n蒼司「キャラ名に続けて「」でセリフ」\n@背景 教室'}
+            placeholder={
+              paragraph
+                ? '地の文はそのまま書きます。\n\n蒼司「キャラ名に続けて「」でセリフ」\n\n空行で区切ったまとまりが、1回の「次へ」です。\n<背景:教室>'
+                : 'ナレーション「ここに台本を書きます」\n蒼司「キャラ名に続けて「」でセリフ」\n@背景 教室'
+            }
           />
         </div>
         {prog.errors.length > 0 && (
@@ -180,7 +222,10 @@ export function ScriptEditor({ phase, phaseIndex }: { phase: Phase; phaseIndex: 
             ))}
           </div>
         )}
-        <div className="side-h mt">プレビュー（{prog.ops.filter((o) => o.k === 'say' || o.k === 'narr').length}行のセリフ）</div>
+        <div className="side-h mt">
+          プレビュー（「次へ」{prog.ops.filter((o) => o.k === 'say' || o.k === 'narr' || o.k === 'stop').length}回）
+          <span className="faint small">　{paragraph ? '空行で区切ったまとまりごとに進みます' : '1行ごとに進みます'}（「見た目」で変えられます）</span>
+        </div>
         <div className="preview-list">
           {prog.ops.map((op, i) => (
             <div key={i} className="pv-line">
@@ -199,6 +244,11 @@ export function ScriptEditor({ phase, phaseIndex }: { phase: Phase; phaseIndex: 
                 </span>
               ) : op.k === 'heading' ? (
                 <b>■ {op.text}</b>
+              ) : op.k === 'stop' ? (
+                <span className="pv-cmd">
+                  <b>{STOP_LABEL[op.mode]}</b>
+                  {op.text ? `「${op.text}」` : ''}
+                </span>
               ) : (
                 <span className="pv-cmd">{opSummary(op, lookup)}</span>
               )}
@@ -222,12 +272,12 @@ export function ScriptEditor({ phase, phaseIndex }: { phase: Phase; phaseIndex: 
         </div>
         {sc.assets.some((a) => a.kind === 'image') && (
           <>
-            <div className="palette-group">背景</div>
+            <div className="palette-group">背景（画像の名前だけを &lt;&gt; で囲むと、画面に画像を置けます）</div>
             <div className="chips">
               {sc.assets
                 .filter((a) => a.kind === 'image')
                 .map((a) => (
-                  <button key={a.id} className="chip" onClick={() => insert(`@背景 ${a.name}`)}>
+                  <button key={a.id} className="chip" onClick={() => insert(`<背景:${a.name}>`)}>
                     {a.name}
                   </button>
                 ))}
@@ -242,10 +292,10 @@ export function ScriptEditor({ phase, phaseIndex }: { phase: Phase; phaseIndex: 
                 .filter((a) => a.kind === 'audio')
                 .map((a) => (
                   <span key={a.id} className="row row-nowrap" style={{ gap: 2 }}>
-                    <button className="chip" onClick={() => insert(`@BGM ${a.name}`)}>
+                    <button className="chip" onClick={() => insert(`<BGM:${a.name}>`)}>
                       BGM:{a.name}
                     </button>
-                    <button className="chip" onClick={() => insert(`@効果音 ${a.name}`)}>
+                    <button className="chip" onClick={() => insert(`<SE:${a.name}>`)}>
                       SE
                     </button>
                   </span>
@@ -270,8 +320,44 @@ export function ScriptEditor({ phase, phaseIndex }: { phase: Phase; phaseIndex: 
             <div className="palette-group">配布</div>
             <div className="chips">
               {sc.items.map((it) => (
-                <button key={it.id} className="chip" onClick={() => insert(`@配布 ${it.name} → 全員`)}>
+                <button key={it.id} className="chip" onClick={() => insert(`<情報・アイテム配布:${it.name}>`)}>
                   {it.name}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        {(sc.handouts ?? []).length > 0 && (
+          <>
+            <div className="palette-group">HO配布</div>
+            <div className="chips">
+              {(sc.handouts ?? []).map((h) => (
+                <button key={h.id} className="chip" onClick={() => insert(`<HO配布:${h.name}>`)}>
+                  {h.name}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        {(sc.cutins ?? []).length > 0 && (
+          <>
+            <div className="palette-group">カットイン</div>
+            <div className="chips">
+              {(sc.cutins ?? []).map((c) => (
+                <button key={c.id} className="chip" onClick={() => insert(`<カットイン:${c.name}>`, false)}>
+                  {c.name}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        {(phase.triggers ?? []).length > 0 && (
+          <>
+            <div className="palette-group">合図（このフェーズの「時間・合図で動く処理」）</div>
+            <div className="chips">
+              {(phase.triggers ?? []).map((t) => (
+                <button key={t.id} className="chip" onClick={() => insert(`<CUE:${t.name}>`, false)}>
+                  {t.name}
                 </button>
               ))}
             </div>

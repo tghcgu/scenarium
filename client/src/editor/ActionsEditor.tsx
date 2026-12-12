@@ -1,7 +1,7 @@
 // 処理（Action）・条件（Condition）・次へ（Next）の編集
 import type { Action, ActionType, Cmp, Condition, Next, VarValue } from '../../../shared/scenario';
 import { useEd } from './context';
-import { AssetSelect, CharSelect, ItemSelect, LocationSelect, NumInput, PhaseSelect, Select, TargetSelect, TextArea, TextInput, VarSelect } from './fields';
+import { AssetSelect, CharSelect, CutinSelect, HandoutSelect, ItemSelect, LocationSelect, NumInput, PhaseSelect, Select, TargetSelect, TextArea, TextInput, Toggle, VarSelect } from './fields';
 
 export const ACTION_LABEL: Record<ActionType, string> = {
   move: '場所へ移動（画面とDiscordのボイス）',
@@ -20,6 +20,9 @@ export const ACTION_LABEL: Record<ActionType, string> = {
   timer: 'タイマー',
   log: 'ログに書く',
   discord: 'Discordを操作',
+  handout: 'HOを配る',
+  cutin: 'カットインを出す',
+  random: 'ダイス・くじ引き',
 };
 
 function defaultAction(t: ActionType): Action {
@@ -56,6 +59,12 @@ function defaultAction(t: ActionType): Action {
       return { do: 'discord', voice: 'main' };
     case 'move':
       return { do: 'move', location: '', who: 'actor' };
+    case 'handout':
+      return { do: 'handout', handout: '', to: 'owner' };
+    case 'cutin':
+      return { do: 'cutin', cutin: '', text: '', to: 'all' };
+    case 'random':
+      return { do: 'random', var: '', kind: 'dice', sides: 6 };
   }
 }
 
@@ -159,6 +168,37 @@ function ActionFields({ a, onChange }: { a: Action; onChange: (a: Action) => voi
           <TextInput value={a.message} onChange={(message) => onChange({ ...a, message: message || undefined })} placeholder="進行チャンネルに投稿する文（任意）" />
         </>
       );
+    case 'handout':
+      return (
+        <div className="grid2">
+          <HandoutSelect value={a.handout} onChange={(handout) => onChange({ ...a, handout })} />
+          <CharSelect value={a.to ?? 'owner'} onChange={(to) => onChange({ ...a, to })} extra={[['owner', 'HOの持ち主（いなければ全員）'], ['all', '全員'], ['actor', '押した人（選んだ人）']]} playableOnly />
+        </div>
+      );
+    case 'cutin':
+      return (
+        <>
+          <div className="grid2">
+            <CutinSelect value={a.cutin} onChange={(cutin) => onChange({ ...a, cutin: cutin || undefined })} />
+            <TargetSelect value={a.to ?? 'all'} onChange={(to) => onChange({ ...a, to })} withAll />
+          </div>
+          <TextInput value={a.text} onChange={(text) => onChange({ ...a, text: text || undefined })} placeholder="出す文字（型の {文字} {セリフ} に入ります）" />
+          {!a.cutin && <AssetSelect kind="image" value={a.image} onChange={(image) => onChange({ ...a, image })} noneLabel="（画像なし）" />}
+        </>
+      );
+    case 'random':
+      return (
+        <>
+          <div className="grid3">
+            <Select value={a.kind} onChange={(kind) => onChange(kind === 'dice' ? { ...a, kind, sides: a.sides ?? 6, items: undefined } : { ...a, kind, sides: undefined, items: a.items ?? ['当たり', 'はずれ'] })} options={[['dice', 'ダイス'], ['lottery', 'くじ引き']]} />
+            {a.kind === 'dice' ? <NumInput value={a.sides ?? 6} min={2} max={1000} onChange={(sides) => onChange({ ...a, sides })} /> : <span className="small faint">くじは1行に1つ</span>}
+            <VarSelect value={a.var} onChange={(v) => onChange({ ...a, var: v })} />
+          </div>
+          {a.kind === 'lottery' && <TextArea rows={3} value={(a.items ?? []).join('\n')} onChange={(t) => onChange({ ...a, items: t.split('\n').map((x) => x.trim()).filter(Boolean) })} placeholder="当たり&#10;はずれ" />}
+          <CharScope varId={a.var} value={a.char} onChange={(char) => onChange({ ...a, char })} allowAll />
+          <Toggle checked={a.show !== false} onChange={(v) => onChange({ ...a, show: v ? undefined : false })} label="結果を全員に見せる" />
+        </>
+      );
     case 'if':
       return (
         <>
@@ -243,6 +283,10 @@ const COND_LABEL: Record<CondOp, string> = {
   clicked: 'ボタンが押された',
   visited: 'フェーズを通った',
   at: 'その場所にいる',
+  ballot: 'そのキャラの投票先',
+  mode: 'GMがいる・いない',
+  char: '見ている人（押した人）がそのキャラ',
+  hasHo: 'HOを受け取っている',
   and: 'すべて満たす',
   or: 'どれかを満たす',
   not: '〜ではない',
@@ -272,6 +316,14 @@ function defaultCond(op: Condition['op']): Condition {
       return { op: 'visited', phase: '' };
     case 'at':
       return { op: 'at', location: '', char: 'actor' };
+    case 'ballot':
+      return { op: 'ballot', phase: '', char: '', option: '' };
+    case 'mode':
+      return { op: 'mode', mode: 'gm' };
+    case 'char':
+      return { op: 'char', char: '' };
+    case 'hasHo':
+      return { op: 'hasHo', handout: '', char: 'actor' };
     case 'and':
       return { op: 'and', conds: [] };
     case 'or':
@@ -350,6 +402,21 @@ export function ConditionEditor({ value, onChange, allowNone }: { value: Conditi
         <div className="grid2">
           <LocationSelect value={value.location} onChange={(location) => onChange({ ...value, location })} />
           <CharSelect value={value.char ?? 'actor'} onChange={(char) => onChange({ ...value, char })} extra={[['actor', '押した人が']]} playableOnly />
+        </div>
+      )}
+      {value?.op === 'ballot' && (
+        <div className="grid3">
+          <PhaseSelect value={value.phase} onChange={(phase) => onChange({ ...value, phase, option: '' })} filter={(p) => p.kind === 'vote'} placeholder="（投票フェーズ）" />
+          <CharSelect value={value.char} onChange={(char) => onChange({ ...value, char })} playableOnly placeholder="（投票した人）" />
+          <VoteOptionSelect phaseId={value.phase} value={value.option} onChange={(option) => onChange({ ...value, option })} />
+        </div>
+      )}
+      {value?.op === 'mode' && <Select value={value.mode} onChange={(mode) => onChange({ ...value, mode })} options={[['gm', 'GMがいる部屋'], ['gmless', 'GMがいない部屋（GMレス）']]} />}
+      {value?.op === 'char' && <CharSelect value={value.char} onChange={(char) => onChange({ ...value, char })} playableOnly placeholder="（キャラを選ぶ）" />}
+      {value?.op === 'hasHo' && (
+        <div className="grid2">
+          <HandoutSelect value={value.handout} onChange={(handout) => onChange({ ...value, handout })} />
+          <CharSelect value={value.char ?? 'actor'} onChange={(char) => onChange({ ...value, char })} extra={[['actor', '押した人（見ている人）が'], ['any', '誰かが']]} playableOnly />
         </div>
       )}
       {(value?.op === 'and' || value?.op === 'or') && (

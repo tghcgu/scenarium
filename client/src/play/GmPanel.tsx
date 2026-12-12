@@ -202,6 +202,11 @@ export function LobbySetup({ view, act }: { view: PlayView; act: Act }) {
   );
 }
 
+function fmtSec(sec?: number) {
+  const v = Math.max(0, Math.round(sec ?? 0));
+  return v >= 60 ? `${Math.floor(v / 60)}分${v % 60 ? `${v % 60}秒` : ''}` : `${v}秒`;
+}
+
 export function GmPanel({ view, act, inviteUrl }: { view: PlayView; act: Act; inviteUrl: string }) {
   const gm = view.me.gm;
   const ph = view.phase;
@@ -210,6 +215,7 @@ export function GmPanel({ view, act, inviteUrl }: { view: PlayView; act: Act; in
   const [popupTo, setPopupTo] = useState('all');
   const [popupText, setPopupText] = useState('');
   const [itemTarget, setItemTarget] = useState<Record<string, string>>({});
+  const [hoTarget, setHoTarget] = useState<Record<string, string>>({});
   const t = view.timer;
   const playable = view.characters.filter((c) => c.playable);
   const discord = view.room.discord;
@@ -294,6 +300,50 @@ export function GmPanel({ view, act, inviteUrl }: { view: PlayView; act: Act; in
               新しく開始
             </button>
           </div>
+        </Block>
+      )}
+
+      {view.room.status === 'playing' && gm && (view.gm?.triggers.length ?? 0) > 0 && (
+        <Block title="時間・合図で動く処理（このフェーズ）">
+          {view.gm!.triggers.map((tr) => (
+            <div key={tr.id} className="row mb">
+              <span className="grow small">
+                {tr.name}
+                <span className="faint">
+                  　{tr.when === 'cue' ? '台本の合図' : tr.when === 'elapsed' ? `始まって${fmtSec(tr.seconds)}` : `残り${fmtSec(tr.seconds)}`}
+                  {tr.fired ? '・動いた' : ''}
+                </span>
+              </span>
+              <button className="btn btn-sm" onClick={() => void act({ t: 'gm.fire', trigger: tr.id })}>
+                {tr.fired ? 'もう一度動かす' : '今すぐ動かす'}
+              </button>
+            </div>
+          ))}
+        </Block>
+      )}
+
+      {view.room.status === 'playing' && gm && (view.gm?.hos.length ?? 0) > 0 && (
+        <Block title="HOを配る">
+          {view.gm!.hos.map((h) => (
+            <div key={h.id} className="row mb">
+              <span className="grow small">
+                {h.name}
+                <span className="faint">　{h.to === 'all' ? '全員に配った' : h.to?.length ? `${h.to.map((c) => charOf(view, c)?.name ?? c).join('、')}に配った` : 'まだ'}</span>
+              </span>
+              <select className="select select-sm" style={{ width: 'auto' }} value={hoTarget[h.id] ?? 'owner'} onChange={(e) => setHoTarget({ ...hoTarget, [h.id]: e.target.value })}>
+                <option value="owner">持ち主</option>
+                <option value="all">全員</option>
+                {playable.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              <button className="btn btn-sm" onClick={() => void act({ t: 'gm.handout', handout: h.id, to: hoTarget[h.id] ?? 'owner' })}>
+                配る
+              </button>
+            </div>
+          ))}
         </Block>
       )}
 

@@ -5,9 +5,9 @@ import { ADVANCE_LABEL, formatSeconds, newId, PHASE_KIND_LABEL, PHASE_KIND_TAG }
 import { parseDuration } from '../../../shared/script';
 import { cx } from '../lib/util';
 import { RichText } from '../ui/RichText';
-import { ActionsEditor, NextEditor } from './ActionsEditor';
+import { ActionsEditor, ConditionEditor, NextEditor } from './ActionsEditor';
 import { useEd } from './context';
-import { AssetSelect, Field, Select, TextArea, TextInput, Toggle, CharSelect } from './fields';
+import { AssetSelect, Field, NumInput, Select, TextArea, TextInput, Toggle, CharSelect } from './fields';
 import { ScreenEditor } from './ScreenEditor';
 import { ScriptEditor } from './ScriptEditor';
 
@@ -295,6 +295,52 @@ export function PhaseEditor({ phaseId }: { phaseId: string }) {
           <ActionsEditor value={phase.onEnter} onChange={(v) => upd((p) => (p.onEnter = v))} emptyText="例：調査ポイントを配る（変数を変える → 調査ポイント = 3 → 全員）、アイテムを配る" />
           <div className="side-h mt">フェーズが終わる時の処理</div>
           <ActionsEditor value={phase.onExit} onChange={(v) => upd((p) => (p.onExit = v))} />
+          <div className="side-h mt">時間・合図で動く処理</div>
+          <div className="small faint mb">
+            「残り5分になったらお知らせ」「始まって3分で効果音」のような処理です。フェーズに入るたびに1回ずつ動きます。
+            台本に &lt;CUE:名前&gt; と書くと、その行で動かせます。GMは進行パネルから手で動かせます。
+          </div>
+          {(phase.triggers ?? []).map((tr, i) => (
+            <div key={tr.id} className="act-row mb">
+              <div className="act-row-head">
+                <input className="input input-sm grow" value={tr.name} placeholder="名前（台本の <CUE:名前> で使います）" onChange={(e) => upd((p) => (p.triggers![i].name = e.target.value), `tr.${tr.id}.name`)} />
+                <button className="icon-btn" title="削除" onClick={() => upd((p) => (p.triggers = p.triggers!.filter((_, j) => j !== i)))}>
+                  ✕
+                </button>
+              </div>
+              <div className="act-fields">
+                <div className="grid2">
+                  <Select
+                    value={tr.when}
+                    onChange={(v) => upd((p) => (p.triggers![i].when = v))}
+                    options={[
+                      ['elapsed', 'フェーズが始まってから'],
+                      ['remaining', 'タイマーの残りが'],
+                      ['cue', '台本の合図・GMの操作だけ'],
+                    ]}
+                  />
+                  {tr.when !== 'cue' && (
+                    <span className="row row-nowrap">
+                      <NumInput value={tr.seconds ?? 0} min={0} onChange={(v) => upd((p) => (p.triggers![i].seconds = Math.max(0, v)), `tr.${tr.id}.sec`)} />
+                      <span className="small">秒{tr.when === 'elapsed' ? 'たったら' : 'になったら'}</span>
+                    </span>
+                  )}
+                </div>
+                <div className="mini-label">条件（任意）</div>
+                <ConditionEditor allowNone value={tr.cond} onChange={(c) => upd((p) => (p.triggers![i].cond = c))} />
+                <div className="mini-label">動かす処理</div>
+                <ActionsEditor value={tr.actions} onChange={(v) => upd((p) => (p.triggers![i].actions = v))} />
+              </div>
+            </div>
+          ))}
+          <button
+            className="btn btn-sm"
+            onClick={() =>
+              upd((p) => (p.triggers = [...(p.triggers ?? []), { id: newId('tr'), name: `処理${(p.triggers?.length ?? 0) + 1}`, when: 'remaining', seconds: 300, actions: [{ do: 'show', to: 'all', title: 'お知らせ', text: '残り5分です' }] }]))
+            }
+          >
+            ＋ 時間・合図で動く処理を追加
+          </button>
         </div>
       )}
       {tab === 'discord' && (

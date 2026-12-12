@@ -39,4 +39,6 @@ export const ActionZ = z.discriminatedUnion('t', [
   z.object({ t: z.literal('gm.discord'), op: z.enum(['voice-main', 'voice-private', 'mute', 'unmute', 'setup', 'cleanup']) }),
   z.object({ t: z.literal('gm.discordLink'), guildId: Str, channelId: Str.optional(), channels: z.boolean().optional() }),
   z.object({ t: z.literal('gm.settings'), allowGuests: z.boolean().optional() }),
+  z.object({ t: z.literal('gm.fire'), trigger: Str }),
+  z.object({ t: z.literal('gm.handout'), handout: Str, to: Str }),
 ]);

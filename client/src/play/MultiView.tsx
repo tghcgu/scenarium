@@ -10,7 +10,7 @@ import { charOf, Stage } from './Stage';
 
 function Pane({ code, memberId, label }: { code: string; memberId: string; label: string }) {
   const room = useRoom(code, true, { as: memberId, pane: true });
-  const { view, act, now, popups, dismissPopup } = room;
+  const { view, act, now, popups, dismissPopup, cutins, dismissCutin } = room;
   const [panel, setPanel] = useState<PanelKind | null>(null);
   const [openItem, setOpenItem] = useState<string | null>(null);
   if (!view)
@@ -39,6 +39,8 @@ function Pane({ code, memberId, label }: { code: string; memberId: string; label
           inviteUrl=""
           onOpenItem={setOpenItem}
           overlay={<HudLayer view={view} act={act} now={now} badges={{}} onPanel={setPanel} onOpenItem={setOpenItem} />}
+          cutins={cutins}
+          onCutinDone={dismissCutin}
         />
       </div>
       {/* ポップアップは、その人の画面の中に小さく出す */}

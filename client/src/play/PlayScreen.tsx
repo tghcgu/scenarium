@@ -160,7 +160,7 @@ function PopupModal({ popup, view, act, onClose }: { popup: PopupFx; view: PlayV
 }
 
 export function PlayScreen({ room }: { room: RoomHandle }) {
-  const { act, now, popups, dismissPopup, status } = room;
+  const { act, now, popups, dismissPopup, status, cutins, dismissCutin } = room;
   const view = room.view!;
   const control = view.me.control;
   const [tab, setTab] = useState<Tab>(control ? 'gm' : 'docs');
@@ -238,7 +238,7 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
     return (
       <div className="play-solo">
         <div className="stage-wrap">
-          <Stage view={view} act={act} now={now} inviteUrl={inviteUrl} onOpenItem={setOpenItem} overlay={hud} />
+          <Stage view={view} act={act} now={now} inviteUrl={inviteUrl} onOpenItem={setOpenItem} overlay={hud} cutins={cutins} onCutinDone={dismissCutin} />
         </div>
         {modals}
       </div>
@@ -261,7 +261,7 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
             <MultiView code={view.room.code} options={view.test!.options.slice(1)} />
           ) : (
             <div className="stage-wrap">
-              <Stage view={view} act={act} now={now} inviteUrl={inviteUrl} onOpenItem={setOpenItem} overlay={hud} />
+              <Stage view={view} act={act} now={now} inviteUrl={inviteUrl} onOpenItem={setOpenItem} overlay={hud} cutins={cutins} onCutinDone={dismissCutin} />
             </div>
           )}
           <BottomBar view={view} act={act} setViewAs={room.setViewAs} multi={multi} setMulti={setMultiOn} />

@@ -2952,3 +2952,203 @@ details.doc-box[open] > summary {
   overflow: auto;
   cursor: pointer;
 }
+
+/* ----------------------------------------------------------------- 台本の演出（画像・スチル・全画面・止まる画面・カットイン） */
+.stage-still,
+.stage-full {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.stage-full {
+  object-fit: contain;
+}
+.stage-still-fade {
+  animation: fade-in 0.5s ease-out;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.stage-img {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  height: auto;
+  animation: fade-in 0.25s ease-out;
+}
+.stop-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.stop-can {
+  cursor: pointer;
+}
+.stop-center-text {
+  max-width: 80%;
+  text-align: center;
+  font-size: 5.2cqh;
+  font-weight: 800;
+  line-height: 1.6;
+  color: #fff;
+  text-shadow: 0 0.3cqh 0 rgba(0, 0, 0, 0.85);
+  white-space: pre-wrap;
+  animation: fade-in 0.4s ease-out;
+}
+.stop-title-box {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: fade-in 0.8s ease-out;
+}
+.stop-title-box img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.stop-title-name {
+  position: relative;
+  font-size: 7cqh;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: #fff;
+  text-shadow: 0 0.4cqh 0 rgba(0, 0, 0, 0.8);
+  padding: 0 4cqw;
+  text-align: center;
+}
+.stop-foot {
+  position: absolute;
+  left: 3%;
+  right: 3%;
+  bottom: 3%;
+  display: flex;
+  align-items: center;
+  gap: 1cqw;
+  font-size: 2.3cqh;
+  color: #fff;
+}
+.stop-foot .reader-note {
+  background: rgba(0, 0, 0, 0.6);
+  padding: 0.2cqh 1cqw;
+  border-radius: var(--r);
+}
+.stop-foot .textwin-next {
+  font-size: 3.2cqh;
+  text-shadow: 0 0.2cqh 0 #000;
+  cursor: pointer;
+}
+.stop-back {
+  border: 0.2cqh solid rgba(255, 255, 255, 0.3);
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 2cqh;
+  border-radius: var(--r);
+  padding: 0.2cqh 1cqw;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.cutin {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  cursor: pointer;
+  animation:
+    fade-in 0.2s ease-out,
+    cutin-out 0.25s ease-in calc(var(--ci-dur, 2s) - 0.25s) forwards;
+}
+@keyframes cutin-out {
+  to {
+    opacity: 0;
+  }
+}
+.cutin-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3cqw;
+  color: var(--ci-fg);
+}
+.cutin-text {
+  font-size: 6cqh;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  text-align: center;
+}
+.cutin-img {
+  max-height: 34cqh;
+  max-width: 40cqw;
+  object-fit: contain;
+}
+.cutin-band .cutin-box {
+  width: 100%;
+  min-height: 22cqh;
+  padding: 3cqh 6cqw;
+  background: var(--ci-bg);
+  border-top: 0.5cqh solid var(--accent);
+  border-bottom: 0.5cqh solid var(--accent);
+  animation: cutin-slide 0.3s ease-out;
+}
+.cutin-slash .cutin-box {
+  width: 130%;
+  min-height: 22cqh;
+  padding: 3cqh 6cqw;
+  background: var(--ci-bg);
+  transform: rotate(-8deg);
+  border-top: 0.5cqh solid var(--accent);
+  border-bottom: 0.5cqh solid var(--accent);
+  animation: cutin-slash 0.3s ease-out;
+}
+.cutin-slash .cutin-text {
+  transform: rotate(8deg);
+}
+.cutin-card .cutin-box {
+  max-width: 76%;
+  padding: 4cqh 4cqw;
+  background: var(--ci-bg);
+  border: 0.3cqh solid var(--accent);
+  border-radius: var(--r);
+  animation: cutin-pop 0.25s ease-out;
+}
+.cutin-card .cutin-text {
+  font-size: 4.6cqh;
+  text-align: left;
+}
+.cutin-center .cutin-text {
+  font-size: 8cqh;
+  text-shadow: 0 0.5cqh 0 rgba(0, 0, 0, 0.85);
+  animation: cutin-pop 0.25s ease-out;
+}
+@keyframes cutin-slide {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes cutin-slash {
+  from {
+    transform: rotate(-8deg) translateX(-100%);
+  }
+}
+@keyframes cutin-pop {
+  from {
+    transform: scale(0.85);
+    opacity: 0;
+  }
+}

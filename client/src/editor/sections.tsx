@@ -1,6 +1,6 @@
 // 基本設定・キャラクター・情報アイテム・素材・変数
 import { useState } from 'react';
-import type { Character, Item, ItemKind, Location, Variable } from '../../../shared/scenario';
+import type { Character, CutinTemplate, Handout, Item, ItemKind, Location, Variable } from '../../../shared/scenario';
 import { createLocation, defaultHud, ITEM_KIND_LABEL, newId } from '../../../shared/scenario';
 import { ActionsEditor, ConditionEditor } from './ActionsEditor';
 import { ScreenEditor } from './ScreenEditor';
@@ -115,6 +115,41 @@ export function MetaEditor() {
           </Field>
         </div>
       </div>
+      <div className="card mt">
+        <div className="side-h">読み合わせ（台本）の進み方</div>
+        <div className="grid2">
+          <Field label="「次へ」1回で進む量" help="空行まで：空行で区切ったまとまりを1回で出します。1行ごと：以前の書き方です">
+            <Select
+              value={look.textUnit ?? 'line'}
+              onChange={(v) => l((d) => (d.textUnit = v))}
+              options={[
+                ['paragraph', '空行まで（段落ごと）'],
+                ['line', '1行ごと'],
+              ]}
+            />
+          </Field>
+          <Field label="文字の出る速さ">
+            <Select
+              value={String(look.textSpeed ?? 28)}
+              onChange={(v) => l((d) => (d.textSpeed = Number(v) === 28 ? undefined : Number(v)))}
+              options={[
+                ['45', 'ゆっくり'],
+                ['28', 'ふつう'],
+                ['14', '速い'],
+                ['0', '一度に全部'],
+              ]}
+            />
+          </Field>
+          <Field label="立ち絵" help="セリフを言ったキャラの立ち絵を自動で出し、出た順に左から並べます">
+            <Toggle checked={!!look.autoSprite} onChange={(v) => l((d) => (d.autoSprite = v || undefined))} label="話したキャラの立ち絵を自動で出す" />
+          </Field>
+          {look.autoSprite && (
+            <Field label="同時に出す立ち絵の数" help="これより多くなると、しばらく話していないキャラから消えます">
+              <NumInput value={look.maxSprites ?? 4} min={1} max={8} onChange={(v) => l((d) => (d.maxSprites = Math.min(8, Math.max(1, Math.round(v)))), 'maxsp')} />
+            </Field>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -168,6 +203,9 @@ export function CharactersEditor() {
               <Field label="立ち絵・アイコン">
                 <AssetSelect kind="image" value={c.portrait} onChange={(v) => u((d) => (d.portrait = v))} />
               </Field>
+              <Field label="顔の画像（小さく出す時）" help="空なら立ち絵">
+                <AssetSelect kind="image" value={c.face} onChange={(v) => u((d) => (d.face = v))} />
+              </Field>
               <Field label="名前の色">
                 <ColorInput value={c.color} onChange={(v) => u((d) => (d.color = v), 'color')} />
               </Field>
@@ -175,7 +213,12 @@ export function CharactersEditor() {
                 <Toggle checked={c.playable} onChange={(v) => u((d) => (d.playable = v))} label="プレイヤーが演じる（PC）" />
               </Field>
             </div>
-            <Field label="表情差分（台本の「@立ち絵 名前 表情」で使います）">
+            {!c.playable && (
+              <Field label="GMがいない時に、このNPCのセリフを読むPL" help="GMがいる部屋ではGMが読みます。台本の @読み手 が優先です">
+                <CharSelect value={c.reader ?? ''} onChange={(v) => u((d) => (d.reader = v || undefined))} playableOnly placeholder="（地の文と同じ人）" />
+              </Field>
+            )}
+            <Field label="表情差分（台本の「キャラ名（表情）「セリフ」」や「@立ち絵 名前 表情」で使います）">
               <div className="act-list">
                 {(c.sprites ?? []).map((sp, i) => (
                   <div key={i} className="row row-nowrap">
@@ -606,6 +649,161 @@ export function HudEditor() {
           最初の配置に戻す
         </button>
       )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- HO（あとから配る物）
+export function HandoutsEditor() {
+  const ed = useEd();
+  const list = ed.sc.handouts ?? [];
+  const [selId, setSelId] = useState<string | undefined>(list[0]?.id);
+  const idx = list.findIndex((h) => h.id === selId);
+  const h = list[idx];
+  const u = (fn: (d: Handout) => void, key?: string) => ed.update((d) => fn(d.handouts![idx]), key ? { coalesce: `ho.${h?.id}.${key}` } : undefined);
+  const add = () => {
+    const nh: Handout = { id: newId('ho'), name: `HO${list.length + 1}`, text: '' };
+    ed.update((d) => (d.handouts = [...(d.handouts ?? []), nh]));
+    setSelId(nh.id);
+  };
+  return (
+    <div className="ed-page">
+      <div className="ed-h1">HO（あとから配る）</div>
+      <div className="ed-lead">
+        第2章のHOや追加の秘密など、ゲームの途中で配るHOです。キャラの最初のHOは「キャラクター」で書きます。台本の &lt;HO配布:名前&gt;、処理の「HOを配る」、GMの進行パネルから配れます。
+      </div>
+      <div className="ed-split">
+        <div className="list-panel">
+          {list.map((x) => (
+            <button key={x.id} className={cx('list-item', x.id === selId && 'active')} onClick={() => setSelId(x.id)}>
+              <span className="grow ellipsis">{x.name}</span>
+              {x.atStart && <span className="badge">最初から</span>}
+            </button>
+          ))}
+          <button className="btn btn-sm btn-block mt" onClick={add}>
+            ＋ HOを追加
+          </button>
+        </div>
+        {!h ? (
+          <div className="empty">左の「＋」から追加してください</div>
+        ) : (
+          <div className="card">
+            <div className="grid2">
+              <Field label="名前" help="台本の <HO配布:名前> で使います">
+                <TextInput value={h.name} onChange={(v) => u((d) => (d.name = v), 'name')} />
+              </Field>
+              <Field label="持ち主" help="配る相手を決めない時は、この人に配ります（空 = 全員）">
+                <CharSelect value={h.char ?? ''} onChange={(v) => u((d) => (d.char = v || undefined))} playableOnly placeholder="（持ち主なし＝全員）" />
+              </Field>
+            </div>
+            <Toggle checked={!!h.atStart} onChange={(v) => u((d) => (d.atStart = v || undefined))} label="ゲーム開始時に配る" />
+            <DocArea
+              label="本文"
+              rows={14}
+              value={h.text}
+              onChange={(v) => u((d) => (d.text = v), 'text')}
+              help={`${MARKUP_HELP}。■見出し、□小見出し、[[if:pc:キャラ名]]…[[/if]] も使えます`}
+            />
+            <hr />
+            <button
+              className="btn btn-sm btn-danger"
+              onClick={() => {
+                if (!confirm(`「${h.name}」を削除しますか？`)) return;
+                ed.update((d) => d.handouts!.splice(idx, 1));
+                setSelId(list[idx === 0 ? 1 : idx - 1]?.id);
+              }}
+            >
+              削除
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- カットインの型
+const CUTIN_STYLE: [CutinTemplate['style'], string][] = [
+  ['band', '帯（横）'],
+  ['slash', '帯（ななめ）'],
+  ['card', 'カード'],
+  ['center', '文字だけ（真ん中）'],
+];
+
+export function CutinsEditor() {
+  const ed = useEd();
+  const list = ed.sc.cutins ?? [];
+  const [selId, setSelId] = useState<string | undefined>(list[0]?.id);
+  const idx = list.findIndex((c) => c.id === selId);
+  const c = list[idx];
+  const u = (fn: (d: CutinTemplate) => void, key?: string) => ed.update((d) => fn(d.cutins![idx]), key ? { coalesce: `ci.${c?.id}.${key}` } : undefined);
+  const add = () => {
+    const nc: CutinTemplate = { id: newId('ci'), name: `カットイン${list.length + 1}`, style: 'band', text: '{セリフ}' };
+    ed.update((d) => (d.cutins = [...(d.cutins ?? []), nc]));
+    setSelId(nc.id);
+  };
+  return (
+    <div className="ed-page">
+      <div className="ed-h1">カットイン</div>
+      <div className="ed-lead">決めゼリフや章タイトルなどを、画面に大きく出す型です。台本の &lt;カットイン:名前&gt; や、処理の「カットインを出す」で使います。</div>
+      <div className="ed-split">
+        <div className="list-panel">
+          {list.map((x) => (
+            <button key={x.id} className={cx('list-item', x.id === selId && 'active')} onClick={() => setSelId(x.id)}>
+              <span className="grow ellipsis">{x.name}</span>
+              <span className="badge">{CUTIN_STYLE.find(([k]) => k === x.style)?.[1]}</span>
+            </button>
+          ))}
+          <button className="btn btn-sm btn-block mt" onClick={add}>
+            ＋ 型を追加
+          </button>
+        </div>
+        {!c ? (
+          <div className="empty">左の「＋」から追加してください</div>
+        ) : (
+          <div className="card">
+            <div className="grid2">
+              <Field label="名前" help="台本の <カットイン:名前> で使います">
+                <TextInput value={c.name} onChange={(v) => u((d) => (d.name = v), 'name')} />
+              </Field>
+              <Field label="形">
+                <Select value={c.style} onChange={(v) => u((d) => (d.style = v))} options={CUTIN_STYLE} />
+              </Field>
+            </div>
+            <Field label="出す文字" help="{セリフ}（その行のセリフ）、{キャラ名}（話している人）、{文字}（<カットイン:名前|文字> の文字）、{フェーズ名} が使えます">
+              <TextInput value={c.text} onChange={(v) => u((d) => (d.text = v || undefined), 'text')} />
+            </Field>
+            <div className="grid2">
+              <Field label="画像">
+                <AssetSelect kind="image" value={c.image} onChange={(v) => u((d) => (d.image = v))} noneLabel="（画像なし）" />
+              </Field>
+              <Field label="効果音">
+                <AssetSelect kind="audio" value={c.se} onChange={(v) => u((d) => (d.se = v))} noneLabel="（なし）" />
+              </Field>
+              <Field label="帯の色">
+                <ColorInput value={c.color} onChange={(v) => u((d) => (d.color = v), 'color')} allowEmpty />
+              </Field>
+              <Field label="文字の色">
+                <ColorInput value={c.fg} onChange={(v) => u((d) => (d.fg = v), 'fg')} allowEmpty />
+              </Field>
+              <Field label="出しておく秒数">
+                <NumInput value={c.seconds ?? 2} min={0.3} max={30} step={0.1} onChange={(v) => u((d) => (d.seconds = v === 2 ? undefined : Math.min(30, Math.max(0.3, v))), 'sec')} />
+              </Field>
+            </div>
+            <hr />
+            <button
+              className="btn btn-sm btn-danger"
+              onClick={() => {
+                if (!confirm(`「${c.name}」を削除しますか？`)) return;
+                ed.update((d) => d.cutins!.splice(idx, 1));
+                setSelId(list[idx === 0 ? 1 : idx - 1]?.id);
+              }}
+            >
+              削除
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

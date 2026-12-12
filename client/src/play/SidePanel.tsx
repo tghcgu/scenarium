@@ -166,6 +166,21 @@ export function DocsPanel({ view, onOpenItem }: { view: PlayView; onOpenItem: (i
           )}
         </div>
       )}
+      {view.hos.length > 0 && (
+        <div className="side-section">
+          <div className="side-h">配られたHO（{view.hos.filter((h) => h.given).length}）</div>
+          {view.hos.map((h) => (
+            <details key={h.id} className="doc-box">
+              <summary>
+                {h.name}
+                {h.charId && view.me.gm && <span className="faint small">　{charOf(view, h.charId)?.name}</span>}
+                {!h.given && <span className="faint small">　（まだ配っていない）</span>}
+              </summary>
+              <RichText text={h.text || '（なし）'} />
+            </details>
+          ))}
+        </div>
+      )}
       {!view.me.charId && view.me.vars.length > 0 && (
         <div className="side-section small">
           {view.me.vars.map((v) => (
