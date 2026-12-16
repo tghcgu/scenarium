@@ -1,17 +1,18 @@
 // エンドカード（プレイ記録の画像）を自動で作る
 import { useEffect, useRef, useState } from 'react';
 import type { PlayView } from '../../../shared/protocol';
+import { APP_NAME } from '../../../shared/brand';
 import { copyText, download } from '../lib/util';
 import { toast } from '../ui/Toasts';
 
-const W = 1200;
-const H = 630;
+const shapes = { wide:[1200,675], portrait:[810,1440], square:[1080,1080], photo:[1200,800] };
 const FONT = "'Hiragino Sans','Hiragino Kaku Gothic ProN','Noto Sans JP','Yu Gothic UI','Meiryo',sans-serif";
 
 function loadImage(src?: string): Promise<HTMLImageElement | null> {
   if (!src) return Promise.resolve(null);
   return new Promise((resolve) => {
     const img = new Image();
+    img.crossOrigin = 'anonymous';
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);
     img.src = src;
@@ -46,7 +47,7 @@ export function cardText(view: PlayView) {
     .filter((c) => c.playable && c.memberId)
     .map((c) => `${c.name}：${view.members.find((m) => m.id === c.memberId)?.name ?? ''}`)
     .join(' / ');
-  return [`『${r.title}』をプレイしました！`, r.endingName ? `エンディング：${r.endingName}` : '', cast ? `配役 ${cast}` : '', r.hashtag ?? '']
+  return [`『${r.title}』をプレイしました！`, r.endingName && r.endCard?.showEnding !== false ? `エンディング：${r.endingName}` : '', cast && r.endCard?.showCast !== false ? `配役 ${cast}` : '', r.hashtag ?? '']
     .filter(Boolean)
     .join('\n');
 }
@@ -55,7 +56,8 @@ export function EndCard({ view }: { view: PlayView }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const r = view.room;
-  const key = JSON.stringify([r.title, r.endingName, r.titleBg, view.characters.map((c) => [c.id, c.memberId]), view.members.map((m) => m.name)]);
+  const [W,H] = r.endCard ? shapes[r.endCard.shape] : [1200,630];
+  const key = JSON.stringify([r.title, r.endingName, r.titleBg, r.endCard, view.characters.map((c) => [c.id, c.memberId]), view.members.map((m) => m.name)]);
 
   useEffect(() => {
     let cancelled = false;
@@ -67,7 +69,7 @@ export function EndCard({ view }: { view: PlayView }) {
       const accent = r.accent || '#7c5cff';
       ctx.fillStyle = '#12131c';
       ctx.fillRect(0, 0, W, H);
-      const bg = await loadImage(r.titleBg ?? r.cover);
+      const bg = await loadImage(r.endCard?.background ?? r.titleBg ?? r.cover);
       if (bg) drawCover(ctx, bg, W, H);
       let g = ctx.createLinearGradient(0, 0, W, 0);
       g.addColorStop(0, 'rgba(8,9,14,0.94)');
@@ -89,26 +91,33 @@ export function EndCard({ view }: { view: PlayView }) {
 
       ctx.fillStyle = '#ffffff';
       ctx.font = `900 58px ${FONT}`;
-      const titleLines = wrap(ctx, r.title, 700, 2);
-      titleLines.forEach((l, i) => ctx.fillText(l, 64, 140 + i * 70));
-      let y = 140 + titleLines.length * 70 + 10;
+      const titleLines = wrap(ctx, r.title, W-128, 2);
+      const top = H > W ? 230 : 140;
+      titleLines.forEach((l, i) => ctx.fillText(l, 64, top + i * 70));
+      let y = top + titleLines.length * 70 + 10;
 
-      if (r.endingName) {
+      if (r.endingName && r.endCard?.showEnding !== false) {
         ctx.fillStyle = 'rgba(255,255,255,0.7)';
         ctx.font = `700 22px ${FONT}`;
         ctx.fillText('ENDING', 64, y + 8);
         ctx.fillStyle = accent;
         ctx.font = `900 46px ${FONT}`;
-        ctx.fillText(wrap(ctx, r.endingName, 620, 1)[0] ?? '', 160, y + 14);
+        ctx.fillText(wrap(ctx, r.endingName, W-232, 1)[0] ?? '', 168, y + 14);
         y += 70;
       }
 
-      const cast = view.characters.filter((c) => c.playable && c.memberId).slice(0, 8);
+      const cast = r.endCard?.showCast === false ? [] : view.characters.filter((c) => c.playable && c.memberId);
       const portraits = await Promise.all(cast.map((c) => loadImage(c.portrait)));
-      const colX = [64, 400];
+      const columns = H > W ? (cast.length <= 10 ? 1 : 2) : (cast.length > 8 ? 3 : 2);
+      const colWidth = (W-128) / columns;
+      const step = Math.min(H > W ? 96 : 70, (H-y-94) / Math.max(1,Math.ceil(cast.length/columns)));
       cast.forEach((c, i) => {
-        const x = colX[i % 2];
-        const cy = y + 26 + Math.floor(i / 2) * 64;
+        ctx.save();
+        ctx.translate(64+(i%columns)*colWidth, y + (Math.floor(i/columns)+0.5)*step);
+        const scale = Math.min(step/58, colWidth/320);
+        ctx.scale(scale,scale);
+        const x = 0;
+        const cy = 0;
         ctx.save();
         ctx.beginPath();
         ctx.arc(x + 24, cy, 24, 0, Math.PI * 2);
@@ -128,23 +137,24 @@ export function EndCard({ view }: { view: PlayView }) {
         ctx.font = `600 17px ${FONT}`;
         const member = view.members.find((m) => m.id === c.memberId)?.name ?? '';
         ctx.fillText(wrap(ctx, member, 250, 1)[0] ?? '', x + 60, cy + 22);
+        ctx.restore();
       });
 
       const d = new Date(r.endedAt ?? Date.now());
       ctx.fillStyle = 'rgba(255,255,255,0.75)';
       ctx.font = `600 20px ${FONT}`;
-      ctx.fillText(`${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`, 64, H - 44);
+      if (r.endCard?.showDate !== false) ctx.fillText(`${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`, 64, H - 44);
       if (r.hashtag) {
         ctx.fillStyle = accent;
         ctx.font = `800 26px ${FONT}`;
         ctx.textAlign = 'right';
-        ctx.fillText(r.hashtag, W - 48, H - 44);
+        ctx.fillText(r.hashtag, W - 48, H - 44, W - 270);
         ctx.textAlign = 'left';
       }
       ctx.fillStyle = 'rgba(255,255,255,0.45)';
       ctx.font = `700 16px ${FONT}`;
       ctx.textAlign = 'right';
-      ctx.fillText('謎卓', W - 48, 64);
+      ctx.fillText(APP_NAME, W - 48, 64);
       ctx.textAlign = 'left';
       if (!cancelled) {
         canvasRef.current = canvas;

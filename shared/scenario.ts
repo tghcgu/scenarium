@@ -11,7 +11,9 @@ export type Cmp = 'truthy' | 'falsy' | '==' | '!=' | '>' | '>=' | '<' | '<=';
 export type Condition =
   | { op: 'var'; var: string; cmp?: Cmp; value?: VarValue; char?: string }
   | { op: 'has'; item: string; char?: string } // char: 'any'(誰か) | 'actor'(押した人・見ている人) | キャラID
-  | { op: 'vote'; phase: string; option: string }
+  | { op: 'vote'; phase: string; option: string; rank?: number }
+  | { op: 'voteCount'; phase: string; option: string; cmp: Cmp; value: number }
+  | { op: 'voteOutcome'; phase: string; decided: boolean }
   | { op: 'ballot'; phase: string; char: string; option: string } // そのキャラがその選択肢に投票した
   | { op: 'clicked'; element: string; char?: string }
   | { op: 'visited'; phase: string }
@@ -39,6 +41,7 @@ export type Action =
   | { do: 'log'; text: string }
   | { do: 'if'; cond: Condition; then: Action[]; else?: Action[] }
   | { do: 'timer'; op: 'start' | 'stop' | 'add'; seconds?: number }
+  | { do: 'timerPool'; pool: string; op: 'add' | 'set'; seconds: number }
   | { do: 'move'; location: string; who?: string } // 場所へ移動（who: 'actor' | 'all' | キャラID）
   | { do: 'discord'; voice?: 'keep' | 'main' | 'private'; mute?: 'keep' | 'all' | 'none'; message?: string }
   | { do: 'handout'; handout: string; to?: string } // HOを配る（to: 'owner'(持ち主) | 'all' | 'actor' | キャラID）
@@ -47,11 +50,20 @@ export type Action =
 
 export type ActionType = Action['do'];
 
-export interface Asset {
+export interface AudioSettings {
+  volume?: number; // 0〜100（端末の音量設定に掛ける）
+  loop?: boolean; // 未設定ならBGMだけ繰り返す
+  fadeIn?: number;
+  fadeOut?: number;
+}
+
+export interface Asset extends AudioSettings {
   id: string;
   name: string;
-  kind: 'image' | 'audio';
+  kind: 'image' | 'audio' | 'video' | 'pdf';
+  allowSkip?: boolean;
   file: string; // シナリオフォルダからの相対パス（assets/xxx.png）
+  sourceFile?: string; // 翻訳版でも元のファイル名を台本の参照に使う
 }
 
 export interface Sprite {
@@ -67,6 +79,16 @@ export interface Character {
   color?: string;
   portrait?: string; // 立ち絵・アイコンの素材ID
   face?: string; // 顔の小さい画像（無ければ立ち絵）
+  characterSelectImage?: string;
+  speakingImage?: string;
+  idleImage?: string;
+  readingImage?: string;
+  tokenImage?: string;
+  standing?: { x: number; bottom: number; scale: number };
+  variants?: { id: string; condition: Condition; name?: string; image?: string; face?: string; readingImage?: string; tokenImage?: string }[];
+  missions?: { id: string; title: string; description?: string; score: number; condition: Condition }[];
+  showInCast?: boolean;
+  gmPriority?: boolean;
   sprites?: Sprite[];
   profile?: string; // 公開プロフィール
   handout?: string; // HO（本人だけが読める）
@@ -78,6 +100,8 @@ export interface Character {
 
 /** HO（ハンドアウト）。キャラの最初のHOとは別に、あとから配る物 */
 export interface Handout {
+  pdf?: string;
+  background?: string;
   id: string;
   name: string;
   char?: string; // 持ち主（キャラID）。空 = 持ち主なし（配る時に相手を決める）
@@ -85,11 +109,40 @@ export interface Handout {
   atStart?: boolean; // ゲーム開始時に持ち主（いなければ全員）へ配る
 }
 
+/** キーの時刻はカットイン全体の％。移動量は画面の幅と高さに対する％。 */
+export interface CutinKey {
+  at: number;
+  x?: number;
+  y?: number;
+  rotate?: number;
+  scale?: number;
+  opacity?: number;
+}
+
+export interface CutinPart {
+  id: string;
+  kind: 'text' | 'image' | 'shape';
+  text?: string;
+  image?: string;
+  shape?: 'rect' | 'ellipse' | 'diamond' | 'slash';
+  color?: string;
+  size?: number;
+  x: number; // 中心
+  y: number;
+  w: number;
+  h: number;
+  rotate?: number;
+  opacity?: number;
+  motion?: 'none' | 'fade' | 'slide' | 'rise' | 'pop' | 'flash' | 'custom';
+  keys?: CutinKey[];
+}
+
 /** カットインの型（台本の <カットイン:型の名前> や処理から出す） */
 export interface CutinTemplate {
   id: string;
   name: string;
-  style: 'band' | 'slash' | 'card' | 'center';
+  style: 'band' | 'slash' | 'card' | 'center' | 'layers';
+  layers?: CutinPart[]; // 配列の先頭がいちばん奥
   text?: string; // {キャラ名} {セリフ} {文字} が使える
   image?: string;
   se?: string;
@@ -111,6 +164,15 @@ export interface PhaseTrigger {
 
 export type ItemKind = 'info' | 'item' | 'material';
 
+export interface CardAction {
+  id: string;
+  label: string;
+  publicOnly?: boolean;
+  condition?: Condition | null;
+  actions: Action[];
+  hotspot?: { x: number; y: number; width: number; height: number; priority?: number; presentationMode?: 'visible' | 'invisible' | 'image'; imageId?: string };
+}
+
 export interface Item {
   id: string;
   name: string;
@@ -120,6 +182,22 @@ export interface Item {
   initial?: string; // '' = 誰も持っていない / 'public' = 最初から公開 / キャラID = 最初から所持
   revealable?: boolean; // 持ち主が全体公開できる（既定 true）
   transferable?: boolean; // 持ち主が他人に渡せる（既定 true）
+  showable?: boolean;
+  frontImage?: string;
+  confirmMessage?: string;
+  helpHidden?: string;
+  helpRevealed?: string;
+  hoverImage?: boolean;
+  exclusive?: boolean; // 調査の山札は既定で先着1人
+  takeOut?: boolean;
+  acquireCondition?: Condition | null;
+  acquireCost?: { flagId: string; amount: number };
+  lockedMessage?: string;
+  ownerMode?: 'finder' | 'none';
+  revealMode?: 'private' | 'public' | 'target';
+  targetId?: string;
+  tab?: string;
+  clueActions?: CardAction[];
 }
 
 export interface Variable {
@@ -135,29 +213,42 @@ export interface Variable {
 // 画面（好きな位置に置けるボタン・画像・テキストなど）
 // ---------------------------------------------------------------------
 
-export type ElementType = 'button' | 'image' | 'text' | 'item' | 'panel' | 'character' | 'input' | 'system';
+export type ElementType = 'button' | 'image' | 'text' | 'item' | 'panel' | 'character' | 'input' | 'system' | 'status';
+
+export interface CharacterStatus {
+  characters?: string[]; // 空なら全PC
+  vertical?: boolean;
+  variableIds?: string[]; // 指定したキャラごとの数値とフラグはこの欄を見る人に公開
+  cards?: 'none' | 'all' | 'takeOut' | 'tab';
+  tab?: string;
+  meetingLocations?: string[];
+}
 
 /** システムボタン：資料やメモを開く・準備完了・次へ など。作者が好きな位置・見た目で置ける */
-export type SystemKind = 'docs' | 'chars' | 'settings' | 'ready' | 'advance' | 'voice' | 'timer';
+export type SystemKind = 'docs' | 'chars' | 'tutorial' | 'settings' | 'ready' | 'advance' | 'voice' | 'timer' | 'progress';
 
 export const SYSTEM_LABEL: Record<SystemKind, string> = {
   docs: '資料',
   chars: 'キャラ',
+  tutorial: 'チュートリアル',
   settings: '設定',
   ready: '準備完了',
   advance: '次へ',
   voice: 'ボイスに入る',
   timer: 'タイマー',
+  progress: '進み具合',
 };
 
 export const SYSTEM_HELP: Record<SystemKind, string> = {
   docs: '自分のHO・目標・手に入れた情報や資料を開く',
   chars: 'キャラクターの紹介を開く',
+  tutorial: '今の画面で使える操作を図入りで案内します。ボタンの名前は変更できます。説明は自動で切り替わります。',
   settings: '音量（BGM・効果音）と全画面表示',
   ready: '準備完了／取り消し（準備完了で進むフェーズの時だけ出ます）',
   advance: '次へ進む（その人が進められる時だけ出ます。台本の文章はテキスト欄のクリックで進みます）',
   voice: 'Discordのボイスチャンネルを開く（Discordと連携した部屋だけ出ます）',
   timer: '残り時間（タイマーが動いている時だけ出ます）',
+  progress: '選んだ場面を横に並べ、今の場面と通過した場面を示します。先の場面も表示するため、ネタバレのない短い名前にしてください。',
 };
 
 export interface ElementStyle {
@@ -172,9 +263,15 @@ export interface ElementStyle {
 }
 
 export interface ScreenElement {
+  arrangement?: { group: string; order: number }; // 編集時のカードとグループ見出しの並び
+  pinned?: boolean; // 盤面を拡大しても画面に固定する
+  movable?: boolean; // プレイ中の移動。情報・アイテムは既定でオン
+  answerGroups?: { answers: string[]; actions: Action[] }[];
   id: string;
   type: ElementType;
+  status?: CharacterStatus;
   sys?: SystemKind; // システムボタンの種類
+  milestones?: { phase: string; label: string }[];
   name?: string; // エディター上の名前
   x: number; // 画面に対する%（左上基準）
   y: number;
@@ -185,6 +282,7 @@ export interface ScreenElement {
   asset?: string;
   item?: string;
   character?: string;
+  asToken?: boolean;
   style?: ElementStyle;
   visibleTo?: string[]; // 空 = 全員 / 'gm' 'spectator' キャラID
   showIf?: Condition | null;
@@ -193,12 +291,23 @@ export interface ScreenElement {
   hideWhenDone?: boolean;
   cost?: { var: string; amount: number } | null;
   gives?: string[]; // 調査カードの山（上から順に、まだ誰も持っていない物を1枚渡す）
+  deck?: { // 未指定なら従来の調査カード
+    mode: 'order' | 'random' | 'choose';
+    dealer?: boolean; // GMが受取人を選ぶ
+    remove?: boolean; // 既定は全員の山から取り除く
+    limit?: number; // PCごとの上限
+    reveal?: 'private' | 'public'; // 未指定ならカード側の設定
+  };
+  inspect?: boolean; // 盤面の情報・アイテムを直接調べられる
   onClick?: Action[]; // 押した時（解答入力なら正解した時）
   answers?: string[]; // 解答入力の正解（サーバーだけが持つ）
   onWrong?: Action[]; // 解答入力で不正解の時
 }
 
 export interface Screen {
+  zoomable?: boolean;
+  moveCards?: boolean;
+  gridSize?: number; // 盤面の幅・高さに対する%。未指定は吸着しない
   background?: string;
   elements: ScreenElement[];
 }
@@ -217,6 +326,9 @@ export interface Location {
   screen: Screen; // 背景とボタンなど
   voice?: boolean; // Discordのボイスチャンネルを作る（既定 true）
   hidden?: boolean; // 移動メニューに出さない（ボタンの「場所へ移動」でだけ行ける）
+  capacity?: number;
+  allowedCharacterIds?: string[];
+  initialCharacterIds?: string[];
   showIf?: Condition | null; // 移動できる条件
   onEnter?: Action[]; // 入った時の処理
 }
@@ -243,13 +355,51 @@ export type Next =
 export interface VoteOption {
   id: string;
   label: string;
+  sourceLabel?: string; // 翻訳後も原文の台本から参照できるよう、部屋の作成時だけ保持
+  condition?: Condition | null;
+}
+
+export type TieRule =
+  | { type: 'runoff'; maxRounds: number }
+  | { type: 'characterBallot'; characterId: string }
+  | { type: 'candidateGroup' | 'candidatePriority'; candidateIds: string[]; label?: string }
+  | { type: 'allow' };
+
+export interface VoteRule {
+  id: string;
+  mode: 'winner' | 'ballot';
+  voterId?: string;
+  choiceId: string;
+  flagId: string;
+  operation: 'set' | 'add' | 'subtract';
+  value: number;
 }
 
 export interface VoteConfig {
+  title?: string;
   question: string;
-  options: 'characters' | VoteOption[];
+  sourceQuestion?: string;
+  subtitle?: string;
+  layout?: 'horizontal' | 'vertical';
+  options: 'characters' | 'free' | VoteOption[];
   tie: 'gm' | 'random' | 'none';
   showVoters: boolean;
+  tieRules?: TieRule[];
+  allowSelf?: boolean;
+  allowAbstain?: boolean;
+  minSelections?: number;
+  multiple?: number;
+  eligibleCharacterIds?: string[];
+  ineligibleVisibility?: 'view' | 'hidden';
+  voteWeights?: Record<string, number>;
+  resultVisibility?: 'counts' | 'winner' | 'hidden';
+  deadlineSeconds?: number;
+  timeoutOption?: string;
+  autoAdvance?: boolean;
+  resultFlagId?: string;
+  storeRank?: number;
+  resultRules?: VoteRule[];
+  resultCutin?: string;
 }
 
 export interface PhaseDiscord {
@@ -258,13 +408,87 @@ export interface PhaseDiscord {
   message?: string;
 }
 
+export interface TimerPool {
+  id: string;
+  name: string;
+  initialSeconds: number;
+  expiryEffects?: Action[];
+  expirySe?: string;
+  display?: 'always' | 'present' | 'hidden';
+}
+
+export const SCENE_MARKS = { search: '調査', debate: '議論', vote: '投票', reading: '読み合わせ', present: '推理発表', rest: '休憩' };
+export type ConfirmBy = 'gm' | 'all' | 'auto';
+
+export interface ReadingGroup {
+  id: string;
+  name: string;
+  body: string;
+  characters?: string[];
+  locations?: string[];
+  bgm?: string | null;
+}
+
+export interface PhaseGame {
+  source: 'url' | 'html';
+  content: string;
+  mode: 'each' | 'single' | 'shared';
+  character?: string;
+  scoreVar?: string;
+  results: { code: string; actions: Action[] }[];
+  onTimeout?: Action[];
+  onSkip?: Action[];
+}
+
+/** この場面だけで読む資料。common は全員向けの資料、ほかは指定PC向け。 */
+export interface DocumentPage {
+  kind: 'common' | 'material' | 'handout';
+  ref: string;
+  character?: string;
+}
+
+export interface PhaseDocuments {
+  pages: DocumentPage[];
+  showOwn?: boolean; // キャラクターの最初のHOも表示する（既定 true）
+  showReady?: boolean;
+  showFaces?: boolean;
+  paper?: string;
+  inset?: number;
+}
+
 export interface Phase {
+  documents?: PhaseDocuments;
+  game?: PhaseGame;
+  boardSetId?: string; // 自由盤面のみ。背景は各フェーズの画面のものを使う
   id: string;
   name: string;
   kind: PhaseKind;
   body?: string; // 読み合わせ（ADV）なら台本、それ以外は説明文
   guide?: string; // 進行ガイド（GMだけに見える）
+  gmlessGuide?: string; // GMレスのとき全員に見せる手引き
+  readingGroups?: ReadingGroup[];
   timer?: number; // 秒
+  timerPoolId?: string; // 設定時は通常のタイマーの代わりに共有する
+  timerStartsAfterReady?: boolean;
+  timerStartBy?: ConfirmBy;
+  autoAdvanceOnTimeout?: boolean;
+  startInstruction?: string;
+  progressLabel?: string;
+  skipIfUnassigned?: string; // 指定したPCが未配役なら、入場前に次の場面へ
+  sceneMark?: keyof typeof SCENE_MARKS;
+  chapterTitle?: { label?: string; title?: string; imageRef?: string; seconds?: number; voiceRef?: string; holdForGm?: boolean };
+  progressFlow?: { startGate?: boolean; startText?: string; startLabel?: string; endGate?: boolean; endText?: string; endLabel?: string; fade?: boolean; gmOnly?: boolean };
+  introCloseBy?: ConfirmBy;
+  gmNextLabel?: string;
+  startCutin?: string;
+  seId?: string;
+  endSeId?: string;
+  stopBgmOnExit?: boolean;
+  inheritPreviousBackground?: boolean;
+  backgroundFit?: 'contain' | 'cover';
+  backgroundScale?: number;
+  backgroundX?: number;
+  backgroundY?: number;
   advance: AdvanceMode;
   /** 地の文・NPCのセリフを「次へ」で進める人（台本の @読み手 で場面ごとに変えられる）。'host' は以前の設定（今は「誰でも」と同じ） */
   narrator?: 'gm' | 'anyone' | 'char' | 'host';
@@ -275,6 +499,8 @@ export interface Phase {
   screen?: Screen;
   explore?: ExploreConfig;
   vote?: VoteConfig;
+  /** 各フェーズ固有の投票の後に、共通の投票を順に開く */
+  voteIds?: string[];
   next: Next;
   onEnter?: Action[];
   onExit?: Action[];
@@ -293,10 +519,28 @@ export interface ScenarioMeta {
   playersMax: number;
   durationMin?: number;
   gmMode: 'gm' | 'gmless' | 'both';
+  endRevealAll?: boolean;
+  allowSpotlight?: boolean;
   cover?: string;
 }
 
+/** 任意で開くHTML。結果を進行に反映する場合は自由フェーズのgameを使う。 */
+export interface ScenarioProgram {
+  id: string;
+  label: string;
+  place: 'title' | 'docs' | 'overlay';
+  phase?: string;
+  content: string;
+}
+
 export interface ScenarioLook {
+  programs?: ScenarioProgram[];
+  titleLogo?: string;
+  logoMotion?: 'none' | 'fade' | 'slide' | 'zoom' | 'shine' | 'reveal';
+  lobbyPosition?: 'top' | 'center' | 'bottom';
+  theme?: 'ink' | 'paper' | 'ocean' | 'rose' | 'forest' | 'mono';
+  nextImage?: string;
+  endCard?: { shape: 'wide' | 'portrait' | 'square' | 'photo'; background?: string; showCast?: boolean; showEnding?: boolean; showDate?: boolean };
   titleBg?: string;
   titleBgm?: string;
   accent?: string;
@@ -313,6 +557,8 @@ export interface ScenarioLook {
 }
 
 export interface Scenario {
+  boardSets?: { id: string; name: string; screen: Screen }[];
+  translations?: Partial<Record<'en' | 'ko' | 'zh-TW', Record<string, string>>>;
   format: string;
   id: string;
   updatedAt?: number;
@@ -323,6 +569,8 @@ export interface Scenario {
   items: Item[];
   variables: Variable[];
   phases: Phase[];
+  timerPools?: TimerPool[];
+  votes?: (VoteConfig & { id: string })[];
   locations?: Location[];
   /** 全フェーズ共通の画面（資料・設定などのボタン）。無ければ defaultHud() */
   hud?: Screen;
@@ -371,6 +619,7 @@ export const ELEMENT_LABEL: Record<ElementType, string> = {
   item: '情報・アイテム',
   panel: '透明パネル',
   character: 'キャラクター',
+  status: 'キャラの状態',
   input: '解答入力',
   system: 'システムボタン',
 };
@@ -420,7 +669,8 @@ export function findAsset(assets: Asset[], ref: string | undefined | null): Asse
   if (hit) return hit;
   const n = normalizeName(ref);
   return assets.find((a) => {
-    const base = a.file.split('/').pop() ?? a.file;
+    const source = a.sourceFile ?? a.file;
+    const base = source.split('/').pop() ?? source;
     return normalizeName(base) === n || normalizeName(base.replace(/\.[^.]+$/, '')) === n;
   });
 }
@@ -499,6 +749,8 @@ export function createElement(type: ElementType, x = 40, y = 40): ScreenElement 
       return { ...el, w: 16, h: 16, onClick: [] };
     case 'character':
       return { ...el, w: 18, h: 48 };
+    case 'status':
+      return { ...el, x:Math.min(x, 24), w:72, h:27, status:{}, style:{bg:'#1c1c1e', fg:'#f8f5ee',size:2.6,radius:2} };
     case 'input':
       return { ...el, w: 30, h: 10, label: '答えを入力', answers: [], once: 'global', onClick: [], onWrong: [], style: { bg: '#222224', fg: '#ffffff', size: 3.2, radius: 2 } };
     case 'system':
@@ -605,6 +857,9 @@ export interface ScenarioSummary {
 
 /** シナリオ一覧の1件（ログインしている人から見た情報） */
 export interface ScenarioListItem extends ScenarioSummary {
+  keyRequired?: boolean;
+  languages?: string[];
+  shared?: boolean;
   visibility: 'private' | 'public';
   mine: boolean;
   canEdit: boolean;

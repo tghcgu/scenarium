@@ -1,12 +1,14 @@
 // 読み合わせ（ADV）台本のエディター
 import { useMemo, useRef, useState } from 'react';
-import type { Phase } from '../../../shared/scenario';
-import { characterNames } from '../../../shared/scenario';
+import type { Phase, ReadingGroup } from '../../../shared/scenario';
+import { characterNames, newId } from '../../../shared/scenario';
+import { voteList } from '../../../shared/voting';
 import { compileScript, NOTATION, type ScriptOp } from '../../../shared/script';
 import { RichText } from '../ui/RichText';
 import { useEd } from './context';
+import { AssetSelect, Field, TextInput, Toggle } from './fields';
 
-const STOP_LABEL = { blank: '何もない画面で止まる', full: '全画面の画像で止まる', center: '真ん中に文字', title: 'タイトル演出' } as const;
+const STOP_LABEL = { blank: '何もない画面で止まる', full: '全画面の画像で止まる', center: '真ん中に文字', title: 'タイトル演出', video: '動画を再生' } as const;
 
 function opSummary(
   op: ScriptOp,
@@ -44,6 +46,8 @@ function opSummary(
       return op.who === 'default' ? '進行担当を元に戻す' : `進行担当${op.temp ? '（この行だけ）' : ''} → ${lookup.char(op.who)}`;
     case 'cue':
       return `合図「${op.name}」`;
+    case 'vote':
+      return `投票「${op.name}」`;
     case 'cutin':
       return `カットイン「${op.name}」${op.text ? ` ${op.text}` : ''}`;
     case 'reader':
@@ -75,6 +79,8 @@ function opSummary(
           return `フェーズ移動 → ${lookup.phase(a.phase)}`;
         case 'timer':
           return `タイマー ${a.op} ${a.seconds ?? ''}`;
+        case 'timerPool':
+          return `時間プール ${a.op === 'set' ? '残りを設定' : '増減'} ${a.seconds}秒`;
         case 'discord':
           return `Discord ${a.voice ?? ''} ${a.mute ?? ''} ${a.message ?? ''}`;
         case 'handout':
@@ -94,17 +100,73 @@ function opSummary(
 
 export function ScriptEditor({ phase, phaseIndex }: { phase: Phase; phaseIndex: number }) {
   const ed = useEd();
+  const [id, select] = useState('');
+  const groups = phase.readingGroups ?? [];
+  const group = groups.find((g) => g.id === id);
+  const edit = (fn: (g: ReadingGroup) => void, field?: string) => ed.update((d) => {
+    const g = d.phases[phaseIndex].readingGroups?.find((g) => g.id === id);
+    if (g) fn(g);
+  }, { coalesce: field && `reading.${id}.${field}` });
+  const add = () => {
+    const group = { id: newId('group'), name: `会話${groups.length + 1}`, body: '' };
+    ed.update((d) => (d.phases[phaseIndex].readingGroups ??= []).push(group));
+    select(group.id);
+  };
+  const list = (field: 'characters' | 'locations', options: { id: string; name: string }[]) => (
+    <div className="row">
+      {options.map((o) => <Toggle key={o.id} checked={group?.[field]?.includes(o.id)} label={o.name} onChange={(v) => {
+        ed.update((d) => {
+          for (const g of d.phases[phaseIndex].readingGroups ?? []) {
+            const ids = (g[field] ?? []).filter((x) => x !== o.id);
+            if (g.id === id && v) ids.push(o.id);
+            g[field] = ids;
+          }
+        });
+      }} />)}
+    </div>
+  );
+  return <>
+    <div className="row mb">
+      {groups.length > 0 && <button className={`btn btn-sm ${!group ? 'btn-on' : ''}`} onClick={() => select('')}>共通台本</button>}
+      {groups.map((g) => <button className={`btn btn-sm ${g.id === id ? 'btn-on' : ''}`} key={g.id} onClick={() => select(g.id)}>{g.name || '名称未設定'}</button>)}
+      <button className="btn btn-sm" disabled={groups.length >= 48} onClick={add}>＋ 会話グループ</button>
+    </div>
+    {groups.length > 0 && <p className="small muted mb">フェーズ開始時に、キャラクター、直前の場所の順に会話を振り分けます。どちらにも該当しない人は共通台本を読みます。全員が読み終えると次へ進めます。</p>}
+    {group && <div className="card mb">
+      <div className="grid3">
+        <Field label="会話名"><TextInput value={group.name} onChange={(v) => edit((g) => g.name = v, 'name')} /></Field>
+        <Field label="開始BGM"><AssetSelect kind="audio" value={group.bgm} noneLabel="フェーズのBGM" onChange={(v) => edit((g) => g.bgm = v)} /></Field>
+        <Field label="グループの削除"><button className="btn btn-sm btn-danger" onClick={() => {
+          if (!confirm(`「${group.name}」の会話と台本を削除しますか？`)) return;
+          ed.update((d) => { d.phases[phaseIndex].readingGroups = groups.length > 1 ? groups.filter((g) => g.id !== group.id) : undefined; });
+          select('');
+        }}>削除</button></Field>
+      </div>
+      <Field label="この会話を読むキャラクター">{list('characters', ed.sc.characters.filter((c) => c.playable))}</Field>
+      {!!ed.sc.locations?.length && <Field label="この場所にいたプレイヤー">{list('locations', ed.sc.locations)}</Field>}
+      {!group.characters?.length && !group.locations?.length && <div className="small">キャラクターか場所を選ぶまで、この会話は始まりません。</div>}
+    </div>}
+    <ScriptBody key={phase.id + ':' + (group?.id ?? '')} phase={phase} phaseIndex={phaseIndex} group={group} />
+  </>;
+}
+
+function ScriptBody({ phase, phaseIndex, group }: { phase: Phase; phaseIndex: number; group?: ReadingGroup }) {
+  const ed = useEd();
   const { sc } = ed;
   const taRef = useRef<HTMLTextAreaElement>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
   const [cursorLine, setCursorLine] = useState(1);
-  const src = phase.body ?? '';
+  const src = group?.body ?? phase.body ?? '';
   const prog = useMemo(() => compileScript(src, sc, phase), [src, sc, phase]);
   const paragraph = sc.look.textUnit === 'paragraph';
   const lineCount = src.split('\n').length;
   const errLines = new Set(prog.errors.map((e) => e.line));
 
-  const setSrc = (v: string) => ed.update((d) => (d.phases[phaseIndex].body = v), { coalesce: `script.${phase.id}` });
+  const setSrc = (v: string) => ed.update((d) => {
+    const p = d.phases[phaseIndex];
+    if (group) p.readingGroups!.find((g) => g.id === group.id)!.body = v;
+    else p.body = v;
+  }, { coalesce: `script.${phase.id}.${group?.id ?? ''}` });
 
   const insert = (snippet: string, block = true) => {
     const ta = taRef.current;
@@ -247,6 +309,7 @@ export function ScriptEditor({ phase, phaseIndex }: { phase: Phase; phaseIndex: 
               ) : op.k === 'stop' ? (
                 <span className="pv-cmd">
                   <b>{STOP_LABEL[op.mode]}</b>
+                  {op.asset && `「${lookup.asset(op.asset)}」`}
                   {op.text ? `「${op.text}」` : ''}
                 </span>
               ) : (
@@ -335,6 +398,16 @@ export function ScriptEditor({ phase, phaseIndex }: { phase: Phase; phaseIndex: 
                 <button key={h.id} className="chip" onClick={() => insert(`<HO配布:${h.name}>`)}>
                   {h.name}
                 </button>
+              ))}
+            </div>
+          </>
+        )}
+        {voteList(sc).length > 0 && (
+          <>
+            <div className="palette-group">投票</div>
+            <div className="chips">
+              {voteList(sc).map((v) => (
+                <button key={v.id} className="chip" onClick={() => insert(`<投票:${v.name}>`)}>{v.name}</button>
               ))}
             </div>
           </>

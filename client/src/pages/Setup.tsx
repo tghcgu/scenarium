@@ -1,4 +1,5 @@
 // 最初の設定：Discordのアプリを作って、2つの値を貼るだけ
+import { APP_NAME } from '../../../shared/brand';
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { copyText } from '../lib/util';
@@ -151,7 +152,7 @@ export function SetupPage() {
           <div className="setup-num">1</div>
           <div className="grow">
             <b>Discordでアプリを作る</b>
-            <div className="small muted mt-sm">開いたページの右上「作成」→「空白のアプリを作成」→ 名前（例：謎卓）を入れて作成。</div>
+            <div className="small muted mt-sm">開いたページの右上「作成」→「空白のアプリを作成」→ 名前（例：{APP_NAME}）を入れて作成。</div>
             <a className="btn btn-block mt-sm" href={PORTAL} target="_blank" rel="noreferrer">
               Discord Developer Portal を開く
             </a>

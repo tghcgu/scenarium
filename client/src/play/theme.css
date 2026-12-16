@@ -1,0 +1,22 @@
+.next-icon { width:6cqh; height:3.8cqh; object-fit:contain; display:block }
+.game-stage { position:absolute; inset:9% 5% 10%; z-index:7; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:1.4cqh; }
+.game-notice { padding:3cqh; background:var(--surface); border:1px solid var(--border2); max-height:84%; overflow:auto; text-align:center; }
+.game-stage iframe { flex:1; width:100%; min-height:0; background:#151515; border:1px solid var(--border2) }
+.hud-progress { margin:0; padding:0; width:100%; height:100%; display:flex; align-items:center; justify-content:center; list-style:none; pointer-events:none; font-size:2.5cqh }
+.hud-progress li { padding:0 .6em; max-width:100% }
+.hud-progress li + li { border-left:1px solid currentColor }
+.hud-progress [aria-current] { color:var(--accent); font-weight:bold; text-decoration:underline; text-underline-offset:.2em }
+.stage[data-theme="ocean"] { --accent:#89d6ef; --scene:#0e202e; --surface:#17384a; }
+.stage[data-theme="paper"] { --accent:#e3b77c; --scene:#392f24; --surface:#433528; }
+.stage[data-theme="rose"] { --accent:#efafbc; --scene:#28131c; --surface:#482237; }
+.stage[data-theme="forest"] { --accent:#add9a5; --scene:#10251f; --surface:#173a2f; }
+.stage[data-theme="mono"] { --accent:#f3f3f3; --scene:#080808; --surface:#242424; }
+.stage[data-theme]:not([data-theme="ink"]) { --accent-2:var(--accent); --accent-soft:color-mix(in srgb,var(--accent) 18%,transparent); --border2:color-mix(in srgb,var(--accent) 48%,black); }
+.stage[data-theme]:not([data-theme="ink"]) .stage-bg-fallback { background:var(--scene) }
+.stage[data-theme]:not([data-theme="ink"]) .textwin { border:1px solid var(--accent); border-left-width:.55cqh; }
+.stage[data-theme]:not([data-theme="ink"]) .textwin-dark { background:color-mix(in srgb, var(--scene) 94%,transparent) }
+.stage[data-theme="paper"] .textwin-dark { background:#f3ead5; color:#32261a; border:4px double #8a6a42; }
+.stage[data-theme="paper"] .textwin-dark :is(.reader-note,.textwin-tools button) { color:#574534; }
+.stage[data-theme="rose"] .textwin,.stage[data-theme="forest"] .textwin { border: .6cqh double var(--accent) }
+.stage[data-theme="mono"] .textwin { border: .3cqh solid currentColor; }
+.stage[data-theme="ocean"] .textwin { border-inline:none; border-block-width:.35cqh; }

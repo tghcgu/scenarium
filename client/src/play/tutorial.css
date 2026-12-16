@@ -1,0 +1,16 @@
+.play-tutorial { max-width: 560px; }
+.play-tutorial p, .play-tutorial ul { margin: 0; }
+.play-tutorial ul { list-style: none; padding: 0; }
+.play-tutorial li {
+  display: grid;
+  grid-template-columns: clamp(52px, 16vw, 74px) 1fr;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 0;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.play-tutorial li + li { border-top: 1px solid var(--border); }
+.play-tutorial li:last-child { padding-bottom: 2px; }
+.play-tutorial li p { font-size: 14px; color: var(--muted); margin-top: 3px; }
+.play-tutorial svg { display: block; width: 100%; background: var(--surface2); border-radius: var(--r); }

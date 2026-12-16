@@ -7,6 +7,17 @@ import type { AdvanceMode, ElementStyle, ElementType, ItemKind, PhaseKind, VarVa
 export type Role = 'gm' | 'player' | 'spectator';
 export type RoomStatus = 'lobby' | 'playing' | 'ended';
 export type RoomMode = 'gm' | 'gmless';
+export type PauseKind = 'emergency' | 'suspend';
+
+export interface RoomListItem {
+  code: string;
+  title: string;
+  status: RoomStatus;
+  pause?: PauseKind;
+  test: boolean;
+  role: Role;
+  updatedAt: number;
+}
 
 export interface MemberV {
   id: string;
@@ -22,6 +33,11 @@ export interface MemberV {
 }
 
 export interface CharacterV {
+  showInCast?: boolean;
+  face?: string;
+  characterSelectImage?: string;
+  readingImage?: string;
+  tokenImage?: string;
   id: string;
   name: string;
   kana?: string;
@@ -33,6 +49,7 @@ export interface CharacterV {
 }
 
 export interface HandoutV {
+  missions?: { id: string; title: string; description?: string; score: number; achieved?: boolean }[];
   charId: string;
   handout?: string;
   goals?: string;
@@ -40,6 +57,8 @@ export interface HandoutV {
 
 /** あとから配るHO（見られる物だけ） */
 export interface HoV {
+  pdf?: string;
+  background?: string;
   id: string;
   name: string;
   text: string;
@@ -58,6 +77,10 @@ export interface ItemV {
   mine: boolean;
   shared: string[];
   revealable: boolean;
+  showable?: boolean;
+  tab?: string;
+  holders?: string[];
+  actions?: { id: string; label: string; hotspot?: { x: number; y: number; width: number; height: number; priority?: number; presentationMode?: 'visible' | 'invisible' | 'image'; image?: string } }[];
   transferable: boolean;
   at?: number;
 }
@@ -66,7 +89,8 @@ export interface ScriptLineV {
   n: number; // 表示順
   /** stop：文字の窓を出さずに止まる（mode: 何もない画面・全画面の画像・真ん中の文字・タイトル） */
   kind: 'say' | 'narr' | 'heading' | 'stop';
-  mode?: 'blank' | 'full' | 'center' | 'title';
+  mode?: 'blank' | 'full' | 'center' | 'title' | 'video';
+  video?: { url: string; volume?: number; allowSkip?: boolean };
   name?: string;
   charId?: string;
   color?: string;
@@ -84,12 +108,17 @@ export interface ChoiceV {
 }
 
 export interface SpriteV {
+  standing?: import('./scenario').Character['standing'];
   charId: string;
   image?: string;
   pos: 'left' | 'center' | 'right' | 'auto';
 }
 
 export interface ScriptV {
+  /** 同じ行数の別の場面・読み直し・会話を区別する。 */
+  cursor?: string;
+  groupId?: string;
+  groupName?: string;
   lines: ScriptLineV[];
   pageStart: number;
   done: boolean;
@@ -117,9 +146,23 @@ export interface ScriptV {
 }
 
 export interface ElementV {
+  status?: {
+    vertical?: boolean;
+    rows: {
+      id: string;
+      name: string;
+      face?: string;
+      mark?: '未配役' | '推理発表中' | '密談中';
+      values: { name: string; value: number | boolean }[];
+      cards: { id: string; name: string }[];
+    }[];
+  };
+  pinned?: boolean;
+  movable?: boolean;
   id: string;
   type: ElementType;
   sys?: SystemKind;
+  milestones?: { label: string; state: 'current' | 'done' | 'pending' }[];
   x: number;
   y: number;
   w: number;
@@ -128,7 +171,11 @@ export interface ElementV {
   sub?: string;
   image?: string;
   style?: ElementStyle;
-  item?: { id: string; name: string; image?: string; kind: ItemKind; visible: boolean };
+  item?: { id: string; name: string; image?: string; kind: ItemKind; visible: boolean; hoverImage?: boolean };
+  help?: string;
+  confirmMessage?: string;
+  confirmId?: string;
+  lockedMessage?: string;
   charId?: string;
   clickable: boolean;
   disabled: boolean;
@@ -136,27 +183,74 @@ export interface ElementV {
   cost?: { name: string; amount: number };
   hiddenFromMe?: boolean; // GMだけ：本来は見えない要素
   remaining?: number; // 調査カードの残り枚数
+  deck?: {
+    mode: 'order' | 'random' | 'choose';
+    dealer: boolean;
+    recipients: {
+      charId: string; name: string;
+      left?: number;
+      cards: { ticket: string; name?: string; message?: string; costs: string[]; reason?: string }[];
+    }[];
+  };
 }
 
 export interface ScreenV {
+  key?: string;
+  zoomable?: boolean;
+  gridSize?: number;
   bg?: string;
   elements: ElementV[];
 }
 
 export interface VoteV {
+  id: string;
+  round: number;
   question: string;
-  options: { id: string; label: string; charId?: string }[];
-  myVote?: string;
+  subtitle?: string;
+  layout?: 'horizontal' | 'vertical';
+  options: { id: string; label: string; charId?: string; disabled?: boolean }[];
+  myVote?: string[];
+  draft?: string[];
+  min: number;
+  max: number;
+  free: boolean;
+  allowAbstain?: boolean;
+  deadline?: number;
+  hidden?: boolean;
+  abstentions?: number;
+  abstained?: string[];
   canVote: boolean;
   voted: string[]; // memberId
   voterCount: number;
   closed: boolean;
-  results?: { id: string; count: number; voters?: string[] }[];
+  results?: { id: string; count?: number; voters?: string[] }[];
   result?: string | null;
   needTieBreak: boolean;
+  tied?: string[];
 }
 
 export interface PhaseV {
+  documents?: {
+    pages: { name: string; text: string; image?: string; pdf?: string; charId?: string }[];
+    showOwn: boolean;
+    showReady: boolean;
+    showFaces: boolean;
+    paper?: string;
+    inset?: number;
+  };
+  game?: { round: string; shared: boolean; done: number; total: number; source?: 'url' | 'html'; content?: string };
+  enteredAt?: number;
+  startInstruction?: string;
+  progressLabel?: string;
+  sceneMark?: string;
+  gmNextLabel?: string;
+  chapterTitle?: { label?: string; title: string; image?: string; seconds: number; hold?: boolean };
+  gate?: { id: string; text?: string; label: string; by: 'all' | 'gm'; canConfirm: boolean; count: number; total: number };
+  fade?: boolean;
+  backgroundFit?: 'contain' | 'cover';
+  backgroundScale?: number;
+  backgroundX?: number;
+  backgroundY?: number;
   id: string;
   index: number;
   name: string;
@@ -215,6 +309,8 @@ export interface LocationV {
 }
 
 export interface LocationEntryV {
+  capacity?: number;
+  full?: boolean;
   id: string;
   name: string;
   here: boolean;
@@ -230,17 +326,31 @@ export interface PlayView {
     status: RoomStatus;
     mode: RoomMode;
     test: boolean;
+    pause?: { kind: PauseKind; by: string; at: number; expiresAt?: number };
+    solo?: { endings: { id: string; name: string; reached: boolean }[] };
+    watching?: boolean;
+    perspective?: string;
+    guide?: string;
     title: string;
     shortTitle?: string;
     hashtag?: string;
     description?: string;
     cover?: string;
     titleBg?: string;
+    titleLogo?: string;
+    programs?: import('./scenario').ScenarioProgram[];
+    allowSpotlight?: boolean;
+    spotlight?: { item: string; by: string; until: number };
+    logoMotion?: import('./scenario').ScenarioLook['logoMotion'];
+    lobbyPosition?: import('./scenario').ScenarioLook['lobbyPosition'];
     accent?: string;
     font?: 'gothic' | 'mincho';
     textWindow?: 'dark' | 'light' | 'glass';
     /** 文字送りの速さ（1文字のミリ秒。0 = 一度に全部） */
     textSpeed?: number;
+    theme?: import('./scenario').ScenarioLook['theme'];
+    nextImage?: string;
+    endCard?: import('./scenario').ScenarioLook['endCard'];
     playersMin: number;
     playersMax: number;
     revealAll: boolean;
@@ -270,6 +380,8 @@ export interface PlayView {
   phase?: PhaseV;
   phases?: { id: string; name: string; kind: PhaseKind; index: number }[];
   script?: ScriptV;
+  readingGroups?: { id: string; name: string; done: boolean }[];
+  review?: { id: string; name: string; lines: string[] }[];
   screen?: ScreenV;
   /** 全フェーズ共通の画面（資料・設定・準備完了などのボタン） */
   hud: ElementV[];
@@ -281,11 +393,12 @@ export interface PlayView {
   ready: { enabled: boolean; mine: boolean; count: number; total: number };
   canAdvance: boolean;
   advanceLabel?: string;
-  bgm: { id: string; url: string } | null;
+  bgm: { id: string; url: string; settings?: import('./scenario').AudioSettings } | null;
   chat: ChatV[];
   log: LogV[];
   gm?: {
     guide?: string;
+    audio: { id: string; name: string }[];
     vars: VarV[];
     items: ItemV[];
     /** このフェーズの「時間・合図で動く処理」（GMが手で動かせる） */
@@ -299,23 +412,32 @@ export interface PlayView {
 // ブラウザ → サーバー の操作
 // ---------------------------------------------------------------------
 export type ClientAction =
+  | { t: 'game.finish'; round: string; result: string; score?: number }
+  | { t: 'phase.confirm'; id: string }
   | { t: 'ready'; value: boolean }
-  | { t: 'advance'; step?: number }
+  | { t: 'advance'; step?: number; cursor?: string }
   | { t: 'back' }
   | { t: 'choose'; index: number }
   | { t: 'chooseChar'; charId: string | null }
-  | { t: 'vote'; option: string }
-  | { t: 'click'; element: string; hud?: boolean }
+  | { t: 'vote'; option: string | string[]; id?: string; round?: number; draft?: boolean }
+  | { t: 'click'; element: string; hud?: boolean; confirmId?: string; draw?: { ticket: string; charId: string } }
+  | { t: 'board.move'; screen: string; element: string; x: number; y: number }
   | { t: 'answer'; element: string; text: string; hud?: boolean }
   | { t: 'item.reveal'; item: string }
+  | { t: 'item.spotlight'; item: string }
   | { t: 'item.give'; item: string; to: string }
   | { t: 'item.share'; item: string; to: string[] }
+  | { t: 'item.use'; item: string; action: string }
   | { t: 'chat'; text: string; to?: string[] }
   | { t: 'notes'; text: string }
   | { t: 'rename'; name: string }
   | { t: 'voice'; target: 'main' | 'private' }
   | { t: 'move'; location: string }
   | { t: 'test.viewAs'; memberId: string }
+  | { t: 'reading.focus'; id: string }
+  | { t: 'test.mode'; mode: RoomMode }
+  | { t: 'pause'; kind: PauseKind; resume: boolean }
+  | { t: 'gm.audio'; op: 'bgm' | 'se'; asset: string | null }
   // GM・進行役
   | { t: 'gm.start'; force?: boolean }
   | { t: 'gm.next' }
@@ -344,7 +466,7 @@ export type FxEvent =
   | { kind: 'popup'; title?: string; text?: string; image?: string; item?: ItemV }
   | { kind: 'toast'; text: string; level?: 'info' | 'error' | 'success' }
   /** 効果音・ボイス。wait = 鳴り終わるまで「次へ」を押せない / voice = ボイスの流し方 / step = 鳴らした行 */
-  | { kind: 'se'; url: string; key?: string; wait?: boolean; voice?: 'block' | 'skip' | 'keep'; step?: number }
+  | { kind: 'se'; url: string; key?: string; wait?: boolean; voice?: 'block' | 'skip' | 'keep'; step?: number; cursor?: string; settings?: import('./scenario').AudioSettings }
   | { kind: 'sestop'; key: string | null }
-  | { kind: 'cutin'; style: 'band' | 'slash' | 'card' | 'center'; text: string; image?: string; color?: string; fg?: string; seconds?: number }
+  | { kind: 'cutin'; style: import('./scenario').CutinTemplate['style']; layers?: import('./scenario').CutinPart[]; text: string; image?: string; color?: string; fg?: string; seconds?: number }
   | { kind: 'kicked' };

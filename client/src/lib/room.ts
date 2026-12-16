@@ -4,6 +4,7 @@ import type { Ack, ClientAction, FxEvent, ItemV, PlayView } from '../../../share
 import { toast } from '../ui/Toasts';
 import { loginUrl } from './api';
 import { audio } from './audio';
+import type { SoloSession } from './solo';
 
 export interface PopupFx {
   id: number;
@@ -13,15 +14,7 @@ export interface PopupFx {
   item?: ItemV;
 }
 
-export interface CutinFx {
-  id: number;
-  style: 'band' | 'slash' | 'card' | 'center';
-  text: string;
-  image?: string;
-  color?: string;
-  fg?: string;
-  seconds?: number;
-}
+export type CutinFx = Omit<Extract<FxEvent, { kind:'cutin' }>, 'kind'> & { id: number };
 
 export type ConnStatus = 'connecting' | 'connected' | 'disconnected' | 'kicked' | 'notMember' | 'notFound';
 
@@ -40,16 +33,17 @@ let popupSeq = 0;
 let cutinSeq = 0;
 
 /** opts.as：その参加者の視点で見る（テストプレイで並べた画面）。pane：並べた画面ではお知らせ・効果音を出さない（重なるので） */
-export function useRoom(code: string, enabled: boolean, opts: { as?: string; pane?: boolean } = {}) {
+export function useRoom(code: string, enabled: boolean, opts: { as?: string; pane?: boolean; watch?: string; solo?: SoloSession } = {}) {
   const pane = !!opts.pane;
+  const { watch, solo } = opts;
   const [view, setView] = useState<PlayView | null>(null);
   const [status, setStatus] = useState<ConnStatus>('connecting');
   const [popups, setPopups] = useState<PopupFx[]>([]);
   const [cutins, setCutins] = useState<CutinFx[]>([]);
   const viewRef = useRef<PlayView | null>(null);
   const actRef = useRef<((a: ClientAction, o?: { silent?: boolean }) => Promise<Ack>) | null>(null);
-  const [viewAs, setViewAsState] = useState<string | undefined>(undefined);
-  const s = useRef({ version: -1, lastFx: -1, offset: 0, wasMember: false, viewAs: opts.as, busy: false, fullAt: 0, wake: () => {} });
+  const [viewAs, setViewAsState] = useState<string | undefined>(solo?.as);
+  const s = useRef({ version: -1, lastFx: -1, offset: 0, wasMember: false, viewAs: opts.as ?? solo?.as, busy: false, fullAt: 0, wake: () => {} });
 
   const handleFx = useCallback((f: FxEvent) => {
     if (f.kind === 'popup') setPopups((p) => [...p, { id: ++popupSeq, title: f.title, text: f.text, image: f.image, item: f.item }]);
@@ -58,8 +52,11 @@ export function useRoom(code: string, enabled: boolean, opts: { as?: string; pan
     } else if (f.kind === 'se') {
       if (pane) return;
       const step = f.step;
+      const cursor = f.cursor;
+      if (f.voice && f.voice !== 'keep' && cursor && cursor !== viewRef.current?.script?.cursor) return;
       audio.se(f.url, {
         key: f.key,
+        settings: f.voice ? { ...f.settings, loop: false } : f.settings,
         block: !!f.wait || f.voice === 'block',
         step: f.voice === 'block' || f.voice === 'skip' ? step : undefined,
         // ボイスが終わったら次へ（同時に何人が送っても、サーバーは1回だけ進める）
@@ -67,7 +64,8 @@ export function useRoom(code: string, enabled: boolean, opts: { as?: string; pan
           f.voice === 'block' && step != null
             ? () => {
                 const sc = viewRef.current?.script;
-                if (sc && sc.step === step && sc.canAdvance && !sc.done && !sc.choice) void actRef.current?.({ t: 'advance', step }, { silent: true });
+                if (sc && sc.step === step && (!cursor || sc.cursor === cursor) && sc.canAdvance && !sc.done && !sc.choice)
+                  void actRef.current?.({ t: 'advance', step, cursor }, { silent: true });
               }
             : undefined,
       });
@@ -82,13 +80,17 @@ export function useRoom(code: string, enabled: boolean, opts: { as?: string; pan
   const apply = useCallback(
     (p: Payload) => {
       const st = s.current;
-      if (!p.changed) return;
+      if (!p.changed || p.version < st.version) return;
       st.version = p.version;
       if (p.view) {
         st.offset = p.view.serverTime - Date.now();
         st.wasMember = true;
+        const changedLine = viewRef.current?.script?.cursor !== p.view.script?.cursor;
         viewRef.current = p.view;
-        if (!pane) audio.stepChanged(p.view.script?.step);
+        if (!pane) {
+          audio.stepChanged(changedLine || p.view.room.status !== 'playing' ? undefined : p.view.script?.step);
+          audio.pauseAll(!!p.view.room.pause);
+        }
         setView(p.view);
       }
       for (const f of p.fx ?? []) {
@@ -106,6 +108,25 @@ export function useRoom(code: string, enabled: boolean, opts: { as?: string; pan
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const st = s.current;
+    if (solo) {
+      st.viewAs = solo.as;
+      setViewAsState(solo.as);
+      const refresh = () => {
+        apply(solo.run(undefined, st.viewAs));
+        setStatus('connected');
+      };
+      st.wake = refresh;
+      refresh();
+      const tick = setInterval(() => {
+        if ((solo.due() ?? Infinity) <= Date.now()) refresh();
+      }, 250);
+      const save = () => solo.save();
+      window.addEventListener('pagehide', save);
+      return () => {
+        clearInterval(tick);
+        window.removeEventListener('pagehide', save);
+      };
+    }
     const poll = async () => {
       if (stopped || st.busy) return;
       st.busy = true;
@@ -113,7 +134,9 @@ export function useRoom(code: string, enabled: boolean, opts: { as?: string; pan
       const q = new URLSearchParams({ v: String(full ? -1 : st.version), fx: String(st.lastFx) });
       if (st.viewAs) q.set('as', st.viewAs);
       try {
-        const res = await fetch(`/api/rooms/${code}/state?${q}`, { credentials: 'same-origin' });
+        const res = await fetch(`/api/rooms/${code}/${watch !== undefined ? 'watch' : 'state'}?${q}`, {
+          credentials: 'same-origin', headers: watch === undefined ? {} : { 'x-watch-key': watch },
+        });
         if (res.status === 401) {
           location.href = loginUrl();
           return;
@@ -130,7 +153,8 @@ export function useRoom(code: string, enabled: boolean, opts: { as?: string; pan
         }
         if (!res.ok) throw new Error(String(res.status));
         if (full) st.fullAt = Date.now();
-        apply((await res.json()) as Payload);
+        const payload = (await res.json()) as Payload;
+        if ((q.get('as') ?? undefined) === st.viewAs) apply(payload);
         setStatus('connected');
       } catch {
         setStatus('disconnected');
@@ -138,7 +162,8 @@ export function useRoom(code: string, enabled: boolean, opts: { as?: string; pan
         st.busy = false;
         if (!stopped) {
           clearTimeout(timer);
-          timer = setTimeout(poll, document.hidden ? HIDDEN_POLL_MS : POLL_MS);
+          const switched = (q.get('as') ?? undefined) !== st.viewAs;
+          timer = setTimeout(poll, switched ? 0 : document.hidden ? HIDDEN_POLL_MS : POLL_MS);
         }
       }
     };
@@ -156,12 +181,26 @@ export function useRoom(code: string, enabled: boolean, opts: { as?: string; pan
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVis);
     };
-  }, [code, enabled, apply]);
+  }, [code, enabled, apply, watch, solo]);
 
   const act = useCallback(
     async (a: ClientAction, opts?: { silent?: boolean }): Promise<Ack> => {
       const st = s.current;
+      if (a.t === 'advance' && a.step != null && a.cursor == null) a = { ...a, cursor: viewRef.current?.script?.cursor };
+      if (watch !== undefined) return { ok: false, error: '観戦専用です' };
+      if (solo) {
+        try {
+          const result = solo.run(a, st.viewAs);
+          apply(result);
+          return { ok: true, data: result.data };
+        } catch (e) {
+          const error = (e as Error).message;
+          if (!opts?.silent) toast(error, 'error');
+          return { ok: false, error };
+        }
+      }
       try {
+        const as = st.viewAs;
         const res = await fetch(`/api/rooms/${code}/act`, {
           method: 'POST',
           credentials: 'same-origin',
@@ -175,7 +214,7 @@ export function useRoom(code: string, enabled: boolean, opts: { as?: string; pan
           if (res.status === 403) setStatus('kicked');
           return { ok: false, error };
         }
-        apply(j);
+        if (st.viewAs === as) apply(j);
         if (j.voiceWarning && !pane) toast(j.voiceWarning, 'info');
         return { ok: true, data: j.data };
       } catch {
@@ -183,7 +222,7 @@ export function useRoom(code: string, enabled: boolean, opts: { as?: string; pan
         return { ok: false, error: '接続できません' };
       }
     },
-    [code, apply, pane],
+    [code, apply, pane, solo, watch],
   );
 
   actRef.current = act;

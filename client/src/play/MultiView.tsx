@@ -56,7 +56,7 @@ function Pane({ code, memberId, label }: { code: string; memberId: string; label
           <div className="panel-modal">
             {panel === 'docs' && <DocsPanel view={view} onOpenItem={setOpenItem} />}
             {panel === 'chars' && <CharactersPanel view={view} act={act} />}
-            {panel === 'settings' && <SettingsBody />}
+            {panel === 'settings' && <SettingsBody view={view} act={act} />}
           </div>
         </Modal>
       )}

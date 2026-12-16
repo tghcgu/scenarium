@@ -1,6 +1,7 @@
 // 部屋（1回のプレイ）の保存と同期。Pagesでは部屋を常駐させられないので、
 // 状態はD1に保存し、ブラウザは約1.5秒ごとに変化を確認する（ポーリング）。
-import type { ClientAction, FxEvent } from '../../shared/protocol';
+import type { ClientAction, FxEvent, RoomListItem } from '../../shared/protocol';
+import { playAction } from '../engine/commands';
 import type { Scenario } from '../../shared/scenario';
 import type { DiscordEvent, DiscordLink, InternalFx, Member, RoomData, RoomHooks } from '../engine/room';
 import { createRoomData, GameError, Room } from '../engine/room';
@@ -10,10 +11,11 @@ import { discordBotReady, loginAs, type User } from './auth';
 import * as bot from './discord';
 import type { Ctx, Env } from './env';
 import { mediaMap, resolveMedia } from './media';
-import { HttpError, json, randomCode } from './util';
+import { hmac, HttpError, json, randomCode, safeEqual, secretOf } from './util';
 
 const ONLINE_MS = 40_000;
 const TOUCH_MS = 15_000;
+const VOICE_WARNING = 'Discordのボイスチャンネルに入っていないため、ボイスは移動しませんでした（先にDiscordでボイスに入ってください）';
 
 export function originOf(ctx: Ctx) {
   return new URL(ctx.request.url).origin;
@@ -48,11 +50,6 @@ function pushFx(d: RoomData, to: string[] | 'all', fx: InternalFx) {
   if (d.fx.length > 80) d.fx.splice(0, d.fx.length - 80);
 }
 
-function nextTick(d: RoomData, room?: Room): number | null {
-  if (room) return room.nextDue();
-  return d.status === 'playing' && d.timer.running && d.timer.endsAt ? d.timer.endsAt : null;
-}
-
 interface Loaded {
   room: Room;
   rc: RoomContext;
@@ -74,22 +71,23 @@ export async function withRoom<T>(
   code: string,
   fn: (room: Room, rc: RoomContext) => T | Promise<T>,
   opts: { awaitDiscord?: boolean } = {},
-): Promise<{ result: T; notInVoice: string[] } & Loaded> {
+): Promise<{ result: T } & Loaded> {
   const env = ctx.env;
   for (let attempt = 0; attempt < 6; attempt++) {
     const l = await load(env, code);
     await fillPresence(env, code, l.room, '');
     const result = await fn(l.room, l.rc);
-    if (!l.rc.changed) return { result, notInVoice: [], ...l };
+    if (!l.rc.changed) return { result, ...l };
     const d = l.room.d;
     d.updatedAt = Date.now();
+    bot.recordLocationMoves(l.room, l.rc.discordEvents, l.version + 1);
     const res = await env.DB.prepare(
       'UPDATE rooms SET data = ?, version = version + 1, status = ?, next_tick = ?, fx_seq = ?, guild_id = ?, channel_id = ?, text_channel_id = ?, updated_at = ? WHERE code = ? AND version = ?',
     )
       .bind(
         JSON.stringify(d),
         d.status,
-        nextTick(d, l.room),
+        l.room.nextDue(),
         d.fxSeq ?? 0,
         d.discord?.guildId ?? null,
         d.discord?.channelId ?? null,
@@ -101,16 +99,24 @@ export async function withRoom<T>(
       .run();
     if (res.meta.changes === 1) {
       l.version += 1;
-      let notInVoice: string[] = [];
       if (l.rc.discordEvents.length && d.discord && discordBotReady(env)) {
-        const job = bot.processEvents(env, originOf(ctx), l.room, l.rc.discordEvents).catch((e) => {
-          console.error('[discord]', e);
-          return { notInVoice: [] as string[] };
-        });
-        if (opts.awaitDiscord) notInVoice = (await job).notInVoice;
+        const job = bot.processEvents(env, originOf(ctx), l.room, l.rc.discordEvents)
+          .then(async ({ notInVoice }) => {
+            if (!notInVoice.length) return;
+            await withRoom(ctx, code, room => {
+              if (room.d.id !== d.id || room.d.status !== 'playing' || room.d.pause) return;
+              for (const id of notInVoice) {
+                const member = room.member(id);
+                if (member && bot.isCurrentLocationMove(member, l.version)) room.toast([id], VOICE_WARNING);
+              }
+            });
+          })
+          .catch(e => console.error('[discord]', e));
+        // 場所の移動では画面と操作をすぐに返す。未接続の通知は後から本人に届く。
+        if (opts.awaitDiscord && !l.rc.discordEvents.some(ev => ev.type === 'moved')) await job;
         else ctx.waitUntil(job);
       }
-      return { result, notInVoice, ...l };
+      return { result, ...l };
     }
   }
   throw new HttpError(409, '操作が混み合っています。もう一度お試しください');
@@ -164,7 +170,7 @@ export async function createRoom(
           opts.test ? 1 : 0,
           data.discord?.guildId ?? null,
           data.discord?.channelId ?? null,
-          nextTick(data),
+          room.nextDue(),
           data.fxSeq ?? 0,
           now,
           now,
@@ -175,17 +181,23 @@ export async function createRoom(
       if (/UNIQUE|constraint/i.test(String(e))) continue;
       throw e;
     }
-    ctx.waitUntil(cleanupOldRooms(env));
+    ctx.waitUntil(cleanupOldRooms(ctx));
     return { code, room };
   }
   throw new HttpError(500, '部屋コードを作れませんでした');
 }
 
-async function cleanupOldRooms(env: Env) {
+async function cleanupOldRooms(ctx: Ctx) {
   if (Math.random() > 0.2) return;
+  const { env } = ctx;
   const now = Date.now();
+  // 誰もいない卓も期限を過ぎたら終了通知を送り、終了後に削除する。
+  const expired = await env.DB.prepare(
+    "SELECT code FROM rooms WHERE test = 0 AND status = 'playing' AND created_at <= ? AND json_extract(data, '$.startedAt') <= ? LIMIT 5",
+  ).bind(now - 30 * 86400_000, now - 30 * 86400_000).all<{ code: string }>();
+  for (const row of expired.results) await withRoom(ctx, row.code, (room) => room.tick(now));
   await env.DB.batch([
-    env.DB.prepare('DELETE FROM rooms WHERE updated_at < ? OR (test = 1 AND updated_at < ?)').bind(now - 14 * 86400_000, now - 86400_000),
+    env.DB.prepare("DELETE FROM rooms WHERE (status != 'playing' AND updated_at < ?) OR (test = 1 AND updated_at < ?)").bind(now - 14 * 86400_000, now - 86400_000),
     env.DB.prepare('DELETE FROM room_members WHERE code NOT IN (SELECT code FROM rooms)'),
   ]);
 }
@@ -352,13 +364,19 @@ export async function discordJoin(ctx: Ctx, code: string, user: User, spectator:
   return r.result;
 }
 
-export async function myRooms(env: Env, user: User) {
-  const { results } = await env.DB.prepare(
-    'SELECT r.code, r.title, r.status, r.test, m.role, r.updated_at FROM room_members m JOIN rooms r ON r.code = m.code WHERE m.user_id = ? ORDER BY r.updated_at DESC LIMIT 20',
-  )
-    .bind(user.id)
-    .all<{ code: string; title: string; status: string; test: number; role: string; updated_at: number }>();
-  return results.map((r) => ({ code: r.code, title: r.title, status: r.status, test: !!r.test, role: r.role, updatedAt: r.updated_at }));
+export async function myRooms(env: Env, user: User, gmOnly = false): Promise<RoomListItem[]> {
+  // 入室時の役職は後から変わる。本人の参加履歴の中から、今も席がある部屋だけを返す。
+  const { results } = await env.DB.prepare(`
+    SELECT r.code, r.title, r.status, r.test, r.updated_at AS updatedAt,
+           json_extract(seat.value,'$.role') AS role, json_extract(r.data,'$.pause.kind') AS pause
+    FROM room_members m JOIN rooms r ON r.code = m.code
+    JOIN json_each(r.data,'$.members') seat ON json_extract(seat.value,'$.discordId') = m.user_id
+    WHERE m.user_id = ? AND coalesce(json_extract(seat.value,'$.virtual'), 0) = 0
+      ${gmOnly ? "AND json_extract(seat.value,'$.role') = 'gm'" : ''}
+    ORDER BY r.updated_at DESC, r.code
+    ${gmOnly ? '' : 'LIMIT 20'}
+  `).bind(user.id).all<Omit<RoomListItem, 'test' | 'pause'> & { test: number; pause: RoomListItem['pause'] | null }>();
+  return results.map(r => ({ ...r, test: !!r.test, pause: r.pause ?? undefined }));
 }
 
 export async function findRoomByChannel(env: Env, guildId: string, channelId: string): Promise<string | null> {
@@ -411,23 +429,56 @@ async function viewPayload(env: Env, code: string, l: Loaded, user: User, as: st
   const tester = room.d.test && self.role === 'gm' ? self : undefined;
   const viewer = (tester && as && room.member(as)) || self;
   await fillPresence(env, code, room, user.id);
-  const view = buildView(room, viewer, { tester, botReady: discordBotReady(env) });
+  const view = buildView(room, viewer, { tester, perspective: room.d.status === 'ended' ? as : undefined, botReady: discordBotReady(env) });
   return { changed: true, version: l.version, view, fx: fxFor(room, viewer, self, tester, fxSince), fxSeq: room.d.fxSeq ?? 0 };
 }
 
-export async function roomState(ctx: Ctx, code: string, user: User, q: { v: number; fx: number; as?: string }) {
+async function watchKey(env: Env, room: Room) {
+  return hmac(secretOf(env), `watch\n${room.id}\n${room.d.code}`, 32);
+}
+
+export async function watchLink(ctx: Ctx, code: string, user: User) {
+  const { room } = await load(ctx.env, code);
+  if (room.d.test || selfOf(room, user)?.role !== 'gm') throw new HttpError(403, 'GMだけが観戦用のリンクを作れます');
+  return json({ key: await watchKey(ctx.env, room) });
+}
+
+export async function roomState(ctx: Ctx, code: string, user: User | null, q: { v: number; fx: number; as?: string }) {
   const env = ctx.env;
   if (!/^[A-Z0-9]{4,8}$/.test(code)) throw new HttpError(404, '部屋が見つかりません', 'not_found');
   const head = await env.DB.prepare('SELECT version, next_tick, fx_seq FROM rooms WHERE code = ?').bind(code).first<{ version: number; next_tick: number | null; fx_seq: number }>();
   if (!head) throw new HttpError(404, '部屋が見つかりません', 'not_found');
-  ctx.waitUntil(touch(env, code, user.id));
+  if (user) ctx.waitUntil(touch(env, code, user.id));
   let loaded: Loaded | null = null;
+  if (!user) {
+    loaded = await load(env, code);
+    const key = ctx.request.headers.get('x-watch-key') ?? '';
+    if (loaded.room.d.test || !safeEqual(key, await watchKey(env, loaded.room))) throw new HttpError(403, 'このリンクでは観戦できません');
+  }
   if (head.next_tick && head.next_tick <= Date.now()) {
     loaded = await withRoom(ctx, code, (room) => room.tick(Date.now()));
   } else if (q.v === head.version && q.fx >= head.fx_seq) {
     return json({ changed: false, version: head.version });
   }
   loaded ??= await load(env, code);
+  if (!user) {
+    const room = loaded.room;
+    const observer: Member = { id: 'watch', name: '観戦', role: 'gm', host: false, ready: false, token: '', notes: '', joinedAt: 0 };
+    await fillPresence(env, code, room, '');
+    const view = buildView(room, observer, { perspective: q.as, botReady: false });
+    view.me = { ...view.me, role: 'spectator', gm: false, control: false };
+    view.room.watching = true;
+    view.room.guide = view.gm?.guide;
+    view.canAdvance = false;
+    if (view.phase?.gate) view.phase.gate.canConfirm = false;
+    if (view.script) {
+      view.script.myTurn = view.script.canBack = view.script.canAdvance = false;
+      if (view.script.choice) view.script.choice.canChoose = false;
+    }
+    if (view.vote) view.vote.canVote = false;
+    for (const el of [...view.hud, ...(view.screen?.elements ?? [])]) if (el.type !== 'system') el.clickable = false;
+    return json({ changed: true, version: loaded.version, view, fx: fxFor(room, observer, observer, undefined, q.fx), fxSeq: room.d.fxSeq ?? 0 });
+  }
   return json(await viewPayload(env, code, loaded, user, q.as, q.fx));
 }
 
@@ -436,85 +487,18 @@ async function dispatch(ctx: Ctx, room: Room, rc: RoomContext, user: User, as: s
   const env = ctx.env;
   const self = selfOf(room, user);
   if (!self) throw new HttpError(403, 'この部屋のメンバーではありません', 'not_member');
-  const tester = room.d.test && self.role === 'gm';
-  const viewAs = tester && as ? room.member(as) : undefined;
-  const actor = viewAs ?? self;
+  if (room.d.status === 'playing' && Date.now() >= (room.expiresAt() ?? Infinity)) return room.tick(Date.now());
+  if (room.d.pause && a.t !== 'pause') throw new GameError('卓が止まっています。再開をお待ちください');
   switch (a.t) {
-    case 'test.viewAs':
-      return;
-    case 'ready':
-      return room.setReady(actor, a.value);
-    case 'advance':
-      return room.advance(tester ? self : actor, a.step);
-    case 'back':
-      return room.back(tester ? self : actor);
-    case 'choose':
-      return room.choose(tester && !(viewAs && room.canChoose(viewAs)) ? self : actor, a.index);
-    case 'chooseChar':
-      return room.chooseChar(actor, a.charId);
-    case 'vote':
-      return room.castVote(actor, a.option);
-    case 'click':
-      return room.click(actor, a.element, a.hud);
-    case 'answer':
-      return room.answer(actor, a.element, a.text, a.hud);
-    case 'move':
-      return room.move(actor, a.location);
-    case 'item.reveal':
-      return room.playerReveal(actor, a.item);
-    case 'item.give':
-      return room.playerGive(actor, a.item, a.to);
-    case 'item.share':
-      return room.playerShare(actor, a.item, a.to);
-    case 'chat':
-      return room.chat(actor, a.text, a.to);
-    case 'notes':
-      return room.setNotes(actor, a.text);
-    case 'rename':
-      return room.rename(self, a.name);
     case 'voice':
       if (!discordBotReady(env)) throw new GameError('Discord Botが設定されていません');
-      return bot.moveSelf(env, room, actor, a.target);
-    case 'gm.start':
-      return room.start(self, a.force);
-    case 'gm.next':
-      return room.gmNext(self);
-    case 'gm.goto':
-      return room.gmGoto(self, a.phase, a.line);
-    case 'gm.timer':
-      return room.gmTimer(self, a.op, a.seconds);
-    case 'gm.assign':
-      return room.gmAssign(self, a.member, a.charId);
-    case 'gm.randomAssign':
-      return room.randomAssign(self);
-    case 'gm.role':
-      return room.gmRole(self, a.member, a.role);
+      return bot.moveSelf(env, room, self, a.target);
     case 'gm.kick': {
       const target = room.member(a.member);
       room.kick(self, a.member);
       if (target?.discordId) ctx.waitUntil(env.DB.prepare('DELETE FROM room_members WHERE code = ? AND user_id = ?').bind(room.d.code, target.discordId).run());
       return;
     }
-    case 'gm.item':
-      return room.gmItem(self, a.item, a.op, a.to);
-    case 'gm.var':
-      return room.gmVar(self, a.var, a.value, a.char);
-    case 'gm.vote':
-      return room.gmVote(self, a.op, a.option);
-    case 'gm.popup':
-      return room.gmPopup(self, a.to, a.title, a.text);
-    case 'gm.revealAll':
-      return room.gmRevealAll(self, a.value);
-    case 'gm.end':
-      return room.forceEnd(self);
-    case 'gm.restart':
-      return room.restart(self);
-    case 'gm.settings':
-      return room.gmSettings(self, a);
-    case 'gm.fire':
-      return room.gmFire(self, a.trigger);
-    case 'gm.handout':
-      return room.gmHandout(self, a.handout, a.to);
     case 'gm.discord': {
       if (!room.canControl(self)) throw new GameError('進行役だけが操作できます');
       if (!discordBotReady(env)) throw new GameError('Discord Botが設定されていません');
@@ -528,6 +512,8 @@ async function dispatch(ctx: Ctx, room: Room, rc: RoomContext, user: User, as: s
     }
     case 'gm.discordLink':
       return;
+    default:
+      return playAction(room, self, as, a);
   }
 }
 
@@ -538,6 +524,7 @@ async function discordStructural(ctx: Ctx, code: string, user: User, a: Extract<
   const l = await load(env, code);
   const self = selfOf(l.room, user);
   if (!self || !l.room.canControl(self)) throw new GameError('進行役だけが操作できます');
+  if (l.room.d.pause) throw new GameError('再開してから操作してください');
   const origin = originOf(ctx);
   let message = '';
   if (a.t === 'gm.discordLink') {
@@ -597,10 +584,16 @@ export async function roomAct(ctx: Ctx, code: string, user: User, body: { a?: un
     }
     const awaitDiscord = a.t === 'click' || a.t === 'move' || a.t === 'answer' || a.t === 'choose' || a.t === 'advance';
     const r = await withRoom(ctx, code, (room, rc) => dispatch(ctx, room, rc, user, body.as, a), { awaitDiscord });
+    if (a.t === 'gm.role' && a.role === 'gm') {
+      // 事前登録した人を入室前に任命した場合も、本人の一覧から部屋を開けるようにする。
+      const gm = r.room.member(a.member);
+      if (gm?.discordId && !gm.virtual && gm.role === 'gm') {
+        await ctx.env.DB.prepare("INSERT OR IGNORE INTO room_members (code,user_id,role,joined_at) VALUES (?,?,'gm',?)")
+          .bind(code, gm.discordId, gm.joinedAt).run();
+      }
+    }
     const payload = await viewPayload(ctx.env, code, r, user, body.as, body.fx ?? -1);
-    const self = selfOf(r.room, user);
-    const voiceWarning = self && r.notInVoice.includes(self.id) ? 'Discordのボイスチャンネルに入っていないため、ボイスは移動しませんでした（先にDiscordでボイスに入ってください）' : undefined;
-    return json({ ok: true, data: r.result, voiceWarning, ...payload });
+    return json({ ok: true, data: r.result, ...payload });
   } catch (e) {
     if (e instanceof GameError) return json({ ok: false, error: e.message });
     throw e;

@@ -1,5 +1,6 @@
 // /api/* の振り分け
 import type { ScenarioTemplate } from '../../shared/scenario';
+import { localizeScenario } from '../../shared/texts';
 import { GameError } from '../engine/room';
 import { validateScenario } from '../schema';
 import { discordBotReady, handleCallback, handleDevLogin, handleLogin, handleLogout, handleMe, isAdmin, requirePlayer, requireUser } from './auth';
@@ -10,7 +11,7 @@ import { handleInteraction } from './interactions';
 import * as R from './rooms';
 import * as S from './scenarios';
 import { setupSave, setupStatus } from './setup';
-import { errorResponse, HttpError, json, readJson } from './util';
+import { errorResponse, hmac, HttpError, json, readJson, safeEqual, secretOf } from './util';
 
 type Handler = (ctx: Ctx, p: Record<string, string>) => Promise<Response>;
 const routes: { method: string; re: RegExp; h: Handler }[] = [];
@@ -20,11 +21,17 @@ function route(method: string, pattern: string, h: Handler) {
 
 async function editable(ctx: Ctx, id: string) {
   const user = await requireUser(ctx);
-  const row = await S.getRow(ctx.env, id);
+  const row = await S.getRow(ctx.env, id, user.id);
   const admin = await isAdmin(ctx.env, user);
   if (!S.canEdit(user, row, admin))
     throw new HttpError(403, row.visibility === 'public' ? 'このシナリオを編集する権限がありません（「複製」すると自分のシナリオとして編集できます）' : 'このシナリオを編集する権限がありません', 'forbidden');
   return { user, row, admin };
+}
+
+async function owned(ctx: Ctx, id: string) {
+  const { user, row, admin } = await editable(ctx, id);
+  if (!S.isOwner(user, row, admin)) throw new HttpError(403, '所有者だけが設定できます');
+  return row;
 }
 
 // ---------------------------------------------------------------- ログイン
@@ -59,9 +66,46 @@ route('POST', '/api/scenarios/import', async (ctx) => {
 });
 
 route('GET', '/api/scenarios/:id', async (ctx, p) => {
-  const { row, user } = await editable(ctx, p.id);
+  const { row, user, admin } = await editable(ctx, p.id);
+  if (ctx.request.headers.get('if-none-match') === String(row.updated_at))
+    return json({ unchanged: true, visibility: row.visibility });
   const sc = S.parseScenario(row);
-  return json({ scenario: sc, assetUrls: await S.assetUrls(ctx.env, sc), visibility: row.visibility, mine: row.owner_id === user.id });
+  return json({ scenario: { ...sc, updatedAt: row.updated_at }, assetUrls: await S.assetUrls(ctx.env, sc), visibility: row.visibility, mine: S.isOwner(user, row, admin) });
+});
+
+route('GET', '/api/scenarios/:id/editors', async (ctx, p) => {
+  const row = await owned(ctx, p.id);
+  const { results } = await ctx.env.DB.prepare('SELECT user_id FROM scenario_editors WHERE scenario_id = ? ORDER BY user_id')
+    .bind(row.id).all<{ user_id: string }>();
+  return json(results.map(r => r.user_id));
+});
+
+route('POST', '/api/scenarios/:id/editors', async (ctx, p) => {
+  const row = await owned(ctx, p.id);
+  const { id, remove } = await readJson<{ id: string; remove?: boolean }>(ctx.request);
+  if (typeof id !== 'string' || (!/^\d{15,22}$/.test(id) && !(/^dev-[\w-]{1,40}$/.test(id) && row.owner_id.startsWith('dev-'))) || row.owner_id === id)
+    throw new HttpError(400, '共同制作者のDiscordユーザーIDを指定してください');
+  await ctx.env.DB.prepare(remove === true
+    ? 'DELETE FROM scenario_editors WHERE scenario_id = ? AND user_id = ?'
+    : 'INSERT OR IGNORE INTO scenario_editors(scenario_id, user_id) VALUES (?, ?)').bind(row.id, id).run();
+  return json({ ok: true });
+});
+
+route('GET', '/api/scenarios/:id/stats', async (ctx, p) => {
+  await editable(ctx, p.id);
+  return json(await S.statistics(ctx.env, p.id));
+});
+
+route('GET', '/api/scenarios/:id/creation-key', async (ctx, p) => {
+  const row = await owned(ctx, p.id);
+  return json({ key:await S.creationKey(ctx.env,row) });
+});
+
+route('POST', '/api/scenarios/:id/creation-key', async (ctx, p) => {
+  const row = await owned(ctx, p.id);
+  const { enabled } = await readJson<{ enabled:boolean }>(ctx.request);
+  if (typeof enabled !== 'boolean') throw new HttpError(400,'キーを使うか指定してください');
+  return json({ key:await S.changeKey(ctx.env,row,enabled) });
 });
 
 route('PUT', '/api/scenarios/:id', async (ctx, p) => {
@@ -81,14 +125,15 @@ route('DELETE', '/api/scenarios/:id', async (ctx, p) => {
 
 route('POST', '/api/scenarios/:id/duplicate', async (ctx, p) => {
   const user = await requireUser(ctx);
-  const row = await S.getRow(ctx.env, p.id);
-  if (!S.canPlay(user, row)) throw new HttpError(403, 'このシナリオは複製できません');
+  const row = await S.getRow(ctx.env, p.id, user.id);
+  if (!S.canPlay(user, row) || (row.access_nonce && !S.canEdit(user,row,await isAdmin(ctx.env,user))))
+    throw new HttpError(403, 'このシナリオは複製できません');
   const sc = await S.duplicate(ctx.env, user, row);
   return json({ id: sc.id, title: sc.meta.title });
 });
 
 route('POST', '/api/scenarios/:id/visibility', async (ctx, p) => {
-  const { row } = await editable(ctx, p.id);
+  const row = await owned(ctx, p.id);
   const body = await readJson<{ visibility?: string }>(ctx.request);
   await S.setVisibility(ctx.env, row, body.visibility === 'public' ? 'public' : 'private');
   return json({ ok: true });
@@ -103,6 +148,7 @@ route('GET', '/api/scenarios/:id/export', async (ctx, p) => {
 
 route('POST', '/api/scenarios/:id/assets', async (ctx, p) => {
   const { row } = await editable(ctx, p.id);
+  S.checkRevision(row, ctx.request.headers.get('if-match'));
   let name = 'file';
   try {
     name = decodeURIComponent(ctx.request.headers.get('x-filename') ?? 'file');
@@ -111,15 +157,13 @@ route('POST', '/api/scenarios/:id/assets', async (ctx, p) => {
   }
   const body = await ctx.request.arrayBuffer();
   if (!body.byteLength) throw new HttpError(400, 'ファイルが空です');
-  const asset = await S.addAsset(ctx.env, row, name, body, ctx.request.headers.get('content-type'));
-  const fresh = S.parseScenario(await S.getRow(ctx.env, row.id));
-  return json({ asset, url: (await S.assetUrls(ctx.env, fresh))[asset.id] });
+  return json(await S.addAsset(ctx.env, row, name, body, ctx.request.headers.get('content-type')));
 });
 
 route('DELETE', '/api/scenarios/:id/assets/:assetId', async (ctx, p) => {
   const { row } = await editable(ctx, p.id);
-  await S.removeAsset(ctx.env, row, p.assetId);
-  return json({ ok: true });
+  S.checkRevision(row, ctx.request.headers.get('if-match'));
+  return json({ ok: true, updatedAt: await S.removeAsset(ctx.env, row, p.assetId) });
 });
 
 route('GET', '/api/scenarios/:id/history', async (ctx, p) => {
@@ -136,14 +180,36 @@ route('POST', '/api/scenarios/:id/snapshot', async (ctx, p) => {
 
 route('POST', '/api/scenarios/:id/restore', async (ctx, p) => {
   const { row } = await editable(ctx, p.id);
+  S.checkRevision(row, ctx.request.headers.get('if-match'));
   const body = await readJson<{ ts?: number }>(ctx.request);
   const sc = await S.restore(ctx.env, row, Number(body.ts));
   return json({ scenario: sc, assetUrls: await S.assetUrls(ctx.env, sc) });
 });
 
+// 1人用のデータには全員の秘密を含む。通常のプレイ用URLとは独立したキーで渡す。
+function soloKey(ctx: Ctx, row: S.ScenarioRow) {
+  return hmac(secretOf(ctx.env), `solo\n${row.id}\n${row.owner_id}\n${row.created_at}`, 24);
+}
+
+route('GET', '/api/scenarios/:id/solo-key', async (ctx, p) => {
+  const { row, user, admin } = await editable(ctx, p.id);
+  if (!S.isOwner(user, row, admin) || row.visibility !== 'public') throw new HttpError(403, '公開中の作品の作者だけがキーを取得できます');
+  return json({ key: await soloKey(ctx, row) });
+});
+
+route('POST', '/api/scenarios/:id/solo', async (ctx, p) => {
+  const row = await S.getRow(ctx.env, p.id);
+  if (row.visibility !== 'public') throw new HttpError(403, '公開されていない作品です');
+  const { key } = await readJson<{ key?: string }>(ctx.request);
+  if (row.owner_id !== S.SYSTEM_OWNER && !safeEqual(String(key ?? ''), await soloKey(ctx, row)))
+    throw new HttpError(403, '作者から受け取った1人用キーを入力してください');
+  const sc = S.parseScenario(row);
+  return json({ scenario: sc, assetUrls: await S.assetUrls(ctx.env, sc) });
+});
+
 route('POST', '/api/scenarios/:id/test', async (ctx, p) => {
   const { row, user } = await editable(ctx, p.id);
-  const body = await readJson<{ scenario?: unknown; phaseId?: string; line?: number }>(ctx.request);
+  const body = await readJson<{ scenario?: unknown; phaseId?: string; line?: number; language?: string }>(ctx.request);
   let sc = S.parseScenario(row);
   if (body.scenario) {
     const r = validateScenario({ ...(body.scenario as object), id: row.id });
@@ -152,7 +218,7 @@ route('POST', '/api/scenarios/:id/test', async (ctx, p) => {
     sc = r.scenario;
   }
   const { code } = await R.createRoom(ctx, {
-    sc,
+    sc: localizeScenario(sc, body.language),
     scenarioId: row.id,
     mode: 'gm',
     host: user,
@@ -167,18 +233,23 @@ route('POST', '/api/scenarios/:id/test', async (ctx, p) => {
 // ---------------------------------------------------------------- 部屋
 route('GET', '/api/rooms', async (ctx) => {
   const user = await requireUser(ctx);
-  return json(await R.myRooms(ctx.env, user));
+  const gmOnly = new URL(ctx.request.url).searchParams.get('role') === 'gm';
+  return json(await R.myRooms(ctx.env, user, gmOnly));
 });
 
 route('POST', '/api/rooms', async (ctx) => {
   const user = await requireUser(ctx);
-  const body = await readJson<{ scenarioId?: string; mode?: string; guildId?: string }>(ctx.request);
-  const row = await S.getRow(ctx.env, String(body.scenarioId ?? ''));
+  const body = await readJson<{ scenarioId?: string; mode?: string; guildId?: string; language?: string; key?:string }>(ctx.request);
+  const row = await S.getRow(ctx.env, String(body.scenarioId ?? ''), user.id);
   if (!S.canPlay(user, row)) throw new HttpError(403, 'このシナリオは遊べません（非公開です）');
-  const sc = S.parseScenario(row);
+  const sc = localizeScenario(S.parseScenario(row), body.language);
   const mode = body.mode === 'gmless' ? 'gmless' : 'gm';
-  if (mode === 'gm' && !S.canEdit(user, row, await isAdmin(ctx.env, user)))
-    throw new HttpError(403, 'GMありの部屋を作れるのは、シナリオの作者だけです（GMはすべての秘密を見られるため）');
+  if (!S.canEdit(user,row,await isAdmin(ctx.env,user))) {
+    const key = await S.creationKey(ctx.env,row);
+    if (key && !safeEqual(key,String(body.key ?? ''))) throw new HttpError(403,'部屋作成キーを確認してください');
+    if (!key && mode === 'gm') throw new HttpError(403,'GMありの部屋を作る権限がありません');
+  }
+  if (mode === 'gm' && sc.meta.gmMode === 'gmless') throw new HttpError(400,'このシナリオはGMレス専用です');
   if (mode === 'gmless' && sc.meta.gmMode === 'gm') throw new HttpError(400, 'このシナリオはGMが必要です');
   const { code } = await R.createRoom(ctx, { sc, scenarioId: row.id, mode, host: user, allowGuests: true });
   // 卓の準備：Discordのチャンネル（専用カテゴリー・進行・ボイス）を全部用意する
@@ -203,6 +274,12 @@ route('POST', '/api/rooms/:code/join', async (ctx, p) => {
   const user = await requirePlayer(ctx);
   const body = await readJson<{ spectator?: boolean }>(ctx.request);
   return R.roomJoin(ctx, p.code.toUpperCase(), user, !!body.spectator);
+});
+
+route('GET', '/api/rooms/:code/watch-key', async (ctx, p) => R.watchLink(ctx, p.code.toUpperCase(), await requireUser(ctx)));
+route('GET', '/api/rooms/:code/watch', async (ctx, p) => {
+  const q = new URL(ctx.request.url).searchParams;
+  return R.roomState(ctx, p.code.toUpperCase(), null, { v: Number(q.get('v') ?? -1), fx: Number(q.get('fx') ?? -1), as: q.get('as') ?? undefined });
 });
 
 route('GET', '/api/rooms/:code/state', async (ctx, p) => {

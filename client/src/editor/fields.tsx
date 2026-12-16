@@ -1,6 +1,6 @@
 // エディターのフォーム部品
 import { type CSSProperties, type ReactNode, useRef } from 'react';
-import type { Phase } from '../../../shared/scenario';
+import type { Asset, Phase } from '../../../shared/scenario';
 import { findAsset } from '../../../shared/scenario';
 import { cx } from '../lib/util';
 import { useEd } from './context';
@@ -92,7 +92,7 @@ export function ColorInput({ value, onChange, allowEmpty }: { value?: string; on
 }
 
 /** 素材の選択（その場でアップロードもできる） */
-export function AssetSelect(p: { value?: string | null; onChange: (v: string | undefined) => void; kind: 'image' | 'audio'; noneLabel?: string; className?: string }) {
+export function AssetSelect(p: { value?: string | null; onChange: (v: string | undefined) => void; kind: Asset['kind']; noneLabel?: string; className?: string }) {
   const ed = useEd();
   const fileRef = useRef<HTMLInputElement>(null);
   const list = ed.sc.assets.filter((a) => a.kind === p.kind);
@@ -121,7 +121,7 @@ export function AssetSelect(p: { value?: string | null; onChange: (v: string | u
         ref={fileRef}
         type="file"
         hidden
-        accept={p.kind === 'image' ? 'image/*' : 'audio/*'}
+        accept={p.kind === 'pdf' ? 'application/pdf' : `${p.kind}/*`}
         onChange={async (e) => {
           const f = e.target.files;
           if (f?.length) {

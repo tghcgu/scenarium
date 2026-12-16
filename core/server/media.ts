@@ -1,12 +1,17 @@
 // 素材（画像・音声）は KV に保存し、推測できない署名付きURLでだけ配る
-import type { Scenario } from '../../shared/scenario';
+import type { Asset, Scenario } from '../../shared/scenario';
 import { findAsset } from '../../shared/scenario';
 import type { Ctx, Env } from './env';
 import { hmac, safeEqual, secretOf } from './util';
 
 export const assetKey = (scenarioId: string, file: string) => `a/${scenarioId}/${file}`;
+export const MAX_ASSET_BYTES = 24 * 1024 * 1024;
 
-export const MEDIA_TYPES: Record<string, { ext: string; kind: 'image' | 'audio' }> = {
+export const MEDIA_TYPES: Record<string, { ext: string; kind: Asset['kind'] }> = {
+  'application/pdf': { ext: '.pdf', kind: 'pdf' },
+  'video/mp4': { ext: '.mp4', kind: 'video' },
+  'video/webm': { ext: '.webm', kind: 'video' },
+  'video/ogg': { ext: '.ogv', kind: 'video' },
   'image/png': { ext: '.png', kind: 'image' },
   'image/jpeg': { ext: '.jpg', kind: 'image' },
   'image/gif': { ext: '.gif', kind: 'image' },
@@ -27,6 +32,9 @@ export const MEDIA_TYPES: Record<string, { ext: string; kind: 'image' | 'audio' 
 };
 
 export const EXT_TYPES: Record<string, string> = {
+  '.pdf': 'application/pdf',
+  '.mp4': 'video/mp4',
+  '.ogv': 'video/ogg',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -50,9 +58,18 @@ export function extOf(name: string) {
 
 export function detectMediaType(mime: string | null, filename: string) {
   const m = (mime ?? '').split(';')[0].trim().toLowerCase();
-  if (MEDIA_TYPES[m]) return { ...MEDIA_TYPES[m], type: m === 'audio/mp3' ? 'audio/mpeg' : m };
+  if (Object.hasOwn(MEDIA_TYPES, m)) return { ...MEDIA_TYPES[m], type: m === 'audio/mp3' ? 'audio/mpeg' : m };
   const t = EXT_TYPES[extOf(filename)];
   return t ? { ...MEDIA_TYPES[t], type: t } : null;
+}
+
+/** 取り込みでは指定されたMIMEが不明でも拡張子から補完しない。WebMは音声と動画で拡張子が同じ。 */
+export function importedMediaType(asset: Asset, mime?: string) {
+  const fileType = detectMediaType(null, asset.file);
+  if (!fileType) return null;
+  if (mime === undefined && asset.kind === 'video' && fileType.ext === '.webm') mime = 'video/webm';
+  const type = mime === undefined ? fileType : detectMediaType(mime, '');
+  return type?.kind === asset.kind && type.ext === fileType.ext ? type.type : null;
 }
 
 async function sign(env: Env, scenarioId: string, file: string) {

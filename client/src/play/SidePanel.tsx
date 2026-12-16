@@ -6,6 +6,8 @@ import type { Act } from '../lib/room';
 import { cx, fmtClock } from '../lib/util';
 import { Modal } from '../ui/Modal';
 import { RichText } from '../ui/RichText';
+import { Missions } from './Missions';
+import { ProgramButtons } from './ProgramButtons';
 import { charOf, memberName } from './Stage';
 
 const KIND_TAG = { info: '情報', item: '物品', material: '資料' } as const;
@@ -38,6 +40,10 @@ export function ItemModal({ item, view, act, onClose }: { item: ItemV; view: Pla
   const [targets, setTargets] = useState<string[]>([]);
   const others = view.characters.filter((c) => c.playable && c.id !== view.me.charId);
   const canAct = item.mine && view.room.status === 'playing';
+  const use = async (action: string) => {
+    const result = await act({ t: 'item.use', item: item.id, action });
+    if (result.ok) onClose();
+  };
   return (
     <Modal
       open
@@ -63,7 +69,7 @@ export function ItemModal({ item, view, act, onClose }: { item: ItemV; view: Pla
                   全員に公開
                 </button>
               )}
-              {!item.public && (
+              {item.showable !== false && !item.public && (
                 <button className="btn" onClick={() => setMode('share')}>
                   見せる
                 </button>
@@ -97,8 +103,24 @@ export function ItemModal({ item, view, act, onClose }: { item: ItemV; view: Pla
         ) : undefined
       }
     >
-      {item.image && <img className="item-detail-img" src={item.image} alt="" />}
+      {item.image && <div className="card-hotspots">
+        <img src={item.image} alt={item.name} />
+        {item.actions?.map(({ id, label, hotspot: h }) => h && (
+          <button key={id} aria-label={label} className="btn" style={{
+            left: `${h.x * 100}%`, top: `${h.y * 100}%`, width: `${h.width * 100}%`, height: `${h.height * 100}%`,
+            zIndex: h.priority, opacity: h.presentationMode === 'invisible' ? 0 : 1,
+          }} onClick={() => void use(id)}>
+            {h.presentationMode === 'image' && h.image ? <img src={h.image} alt="" style={{ width: '100%', height: '100%' }} /> : label}
+          </button>
+        ))}
+      </div>}
       <RichText text={item.text || '（本文なし）'} />
+      <div className="row mt">
+        {item.public && view.room.allowSpotlight && !view.room.watching && <button className="btn" onClick={async () => {
+          if ((await act({t:'item.spotlight', item:item.id})).ok) onClose();
+        }}>注目する</button>}
+        {item.actions?.map((a) => !a.hotspot && <button key={a.id} className="btn btn-primary" onClick={() => void use(a.id)}>{a.label}</button>)}
+      </div>
       {mode !== 'none' && (
         <div className="mt">
           <div className="field-label mb">{mode === 'share' ? '誰に見せますか？（複数可・自分は持ったまま）' : '誰に渡しますか？（手元からなくなります）'}</div>
@@ -127,24 +149,36 @@ export function ItemModal({ item, view, act, onClose }: { item: ItemV; view: Pla
 export function DocsPanel({ view, onOpenItem }: { view: PlayView; onOpenItem: (id: string) => void }) {
   const mineHo = view.handouts.find((h) => h.charId === view.me.charId);
   const otherHo = view.handouts.filter((h) => h.charId !== view.me.charId);
-  const mine = view.items.filter((i) => i.mine);
-  const shared = view.items.filter((i) => !i.mine && !i.public && view.me.charId && i.shared.includes(view.me.charId));
-  const pub = view.items.filter((i) => i.public && !i.mine);
-  const gmOthers = view.me.gm ? view.items.filter((i) => !i.mine && !i.public && !(view.me.charId && i.shared.includes(view.me.charId))) : [];
+  const [tab, setTab] = useState('');
+  const tabs = [...new Set(view.items.map((i) => i.tab).filter((t): t is string => !!t))];
+  const items = tabs.includes(tab) ? view.items.filter((i) => i.tab === tab) : view.items;
+  const mine = items.filter((i) => i.mine);
+  const shared = items.filter((i) => !i.mine && !i.public && view.me.charId && i.shared.includes(view.me.charId));
+  const pub = items.filter((i) => i.public && !i.mine);
+  const gmOthers = view.me.gm || view.room.watching || view.room.revealAll ? items.filter((i) => !i.mine && !i.public && !(view.me.charId && i.shared.includes(view.me.charId))) : [];
   const me = charOf(view, view.me.charId);
   return (
     <div>
+      <ProgramButtons programs={view.room.programs} place="docs" />
+      {view.room.guide && <details className="doc-box mb" open><summary>進行ガイド</summary><RichText text={view.room.guide} /></details>}
+      {view.review && <div className="side-section">
+        <div className="side-h">読み合わせの振り返り</div>
+        {view.review.map((r) => <details key={r.id} className="doc-box"><summary>{r.name}</summary>
+          {r.lines.map((line, i) => <RichText key={i} text={line} />)}
+        </details>)}
+      </div>}
       {me && (
         <div className="side-section">
           <div className="side-h">あなたのキャラクター</div>
           <div className="char-row mine">
-            <div className="char-thumb">{me.portrait && <img src={me.portrait} alt="" />}</div>
+            <div className="char-thumb">{(me.face || me.portrait) && <img src={me.face ?? me.portrait} alt="" />}</div>
             <div className="grow">
               <div className="char-name" style={{ color: me.color }}>
                 {me.name}
               </div>
               {view.me.vars.map((v) => (
                 <div key={v.name} className="small">
+                  {me.tokenImage && typeof v.value === 'number' && <img className="character-token" src={me.tokenImage} alt="" />}
                   {v.name}：<b>{typeof v.value === 'boolean' ? (v.value ? 'はい' : 'いいえ') : String(v.value)}</b>
                 </div>
               ))}
@@ -164,6 +198,7 @@ export function DocsPanel({ view, onOpenItem }: { view: PlayView; onOpenItem: (i
               <RichText text={mineHo.goals} />
             </details>
           )}
+          <Missions handout={mineHo} />
         </div>
       )}
       {view.hos.length > 0 && (
@@ -176,7 +211,9 @@ export function DocsPanel({ view, onOpenItem }: { view: PlayView; onOpenItem: (i
                 {h.charId && view.me.gm && <span className="faint small">　{charOf(view, h.charId)?.name}</span>}
                 {!h.given && <span className="faint small">　（まだ配っていない）</span>}
               </summary>
-              <RichText text={h.text || '（なし）'} />
+              {h.background && <img src={h.background} alt="" />}
+              {h.text && <RichText text={h.text} />}
+              {h.pdf && <a className="btn btn-sm" target="_blank" rel="noopener noreferrer" href={h.pdf}>PDFを開く</a>}
             </details>
           ))}
         </div>
@@ -190,6 +227,9 @@ export function DocsPanel({ view, onOpenItem }: { view: PlayView; onOpenItem: (i
           ))}
         </div>
       )}
+      {tabs.length > 0 && <div className="row mb">
+        {['', ...tabs].map((t) => <button className={cx('btn btn-sm', t === tab && 'btn-primary')} key={t} onClick={() => setTab(t)}>{t || 'すべて'}</button>)}
+      </div>}
       <div className="side-section">
         <div className="side-h">持っている情報・アイテム（{mine.length}）</div>
         {mine.length ? (
@@ -226,7 +266,7 @@ export function DocsPanel({ view, onOpenItem }: { view: PlayView; onOpenItem: (i
       </div>
       {gmOthers.length > 0 && (
         <div className="side-section">
-          <div className="side-h">そのほか（GMだけに見えています）</div>
+          <div className="side-h">そのほかの情報</div>
           <div className="item-list">
             {gmOthers.map((it) => (
               <ItemCard key={it.id} item={it} view={view} onOpen={() => onOpenItem(it.id)} />
@@ -241,6 +281,7 @@ export function DocsPanel({ view, onOpenItem }: { view: PlayView; onOpenItem: (i
             <details key={h.charId} className="doc-box">
               <summary>{charOf(view, h.charId)?.name}</summary>
               <RichText text={h.handout} />
+              <Missions handout={h} />
               {h.goals && (
                 <>
                   <div className="side-h mt">目標</div>
@@ -261,12 +302,12 @@ export function CharactersPanel({ view, act }: { view: PlayView; act: Act }) {
   if (!view.characters.length) return <div className="empty">このシナリオにはキャラクターがいません</div>;
   return (
     <div className="char-list">
-      {view.characters.map((c) => {
+      {view.characters.filter((c) => c.showInCast !== false || (c.playable && canChoose)).map((c) => {
         const mine = view.me.charId === c.id;
         const member = c.memberId ? view.members.find((m) => m.id === c.memberId) : undefined;
         return (
           <div key={c.id} className={cx('char-row', mine && 'mine')}>
-            <div className="char-thumb">{c.portrait && <img src={c.portrait} alt="" />}</div>
+            <div className="char-thumb">{(c.face || c.portrait) && <img src={c.face ?? c.portrait} alt="" />}</div>
             <div className="grow">
               <div className="row">
                 <span className="char-name" style={{ color: c.color }}>

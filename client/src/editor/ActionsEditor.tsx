@@ -1,6 +1,8 @@
 // 処理（Action）・条件（Condition）・次へ（Next）の編集
 import type { Action, ActionType, Cmp, Condition, Next, VarValue } from '../../../shared/scenario';
 import { useEd } from './context';
+import { findVote, voteList } from '../../../shared/voting';
+import { phaseScreen } from '../../../shared/board';
 import { AssetSelect, CharSelect, CutinSelect, HandoutSelect, ItemSelect, LocationSelect, NumInput, PhaseSelect, Select, TargetSelect, TextArea, TextInput, Toggle, VarSelect } from './fields';
 
 export const ACTION_LABEL: Record<ActionType, string> = {
@@ -18,6 +20,7 @@ export const ACTION_LABEL: Record<ActionType, string> = {
   bgm: 'BGMを変える',
   se: '効果音を鳴らす',
   timer: 'タイマー',
+  timerPool: '時間プールを変える',
   log: 'ログに書く',
   discord: 'Discordを操作',
   handout: 'HOを配る',
@@ -55,6 +58,8 @@ function defaultAction(t: ActionType): Action {
       return { do: 'if', cond: { op: 'var', var: '', cmp: 'truthy' }, then: [], else: [] };
     case 'timer':
       return { do: 'timer', op: 'start', seconds: 300 };
+    case 'timerPool':
+      return { do: 'timerPool', pool: '', op: 'add', seconds: 30 };
     case 'discord':
       return { do: 'discord', voice: 'main' };
     case 'move':
@@ -87,6 +92,8 @@ function CharScope({ varId, value, onChange, allowAll }: { varId: string; value?
 }
 
 function ActionFields({ a, onChange }: { a: Action; onChange: (a: Action) => void }) {
+  const { sc } = useEd();
+  const pools = sc.timerPools ?? [];
   switch (a.do) {
     case 'give':
       return (
@@ -154,6 +161,14 @@ function ActionFields({ a, onChange }: { a: Action; onChange: (a: Action) => voi
           {a.op !== 'stop' && <NumInput value={a.seconds} onChange={(seconds) => onChange({ ...a, seconds })} />}
         </div>
       );
+    case 'timerPool':
+      return (
+        <div className="grid3">
+          <Select value={a.pool} onChange={(pool) => onChange({ ...a, pool })} options={[[ '', '時間プールを選択' ], ...pools.map((p) => [p.id, p.name] as [string, string])]} />
+          <Select value={a.op} onChange={(op) => onChange({ ...a, op })} options={[[ 'add', '増減（秒）' ], [ 'set', '残りを指定（秒）' ]]} />
+          <NumInput min={-604800} max={604800} value={a.seconds} onChange={(seconds) => onChange({ ...a, seconds: Math.max(-604800, Math.min(seconds, 604800)) })} />
+        </div>
+      );
     case 'discord':
       return (
         <>
@@ -175,7 +190,9 @@ function ActionFields({ a, onChange }: { a: Action; onChange: (a: Action) => voi
           <CharSelect value={a.to ?? 'owner'} onChange={(to) => onChange({ ...a, to })} extra={[['owner', 'HOの持ち主（いなければ全員）'], ['all', '全員'], ['actor', '押した人（選んだ人）']]} playableOnly />
         </div>
       );
-    case 'cutin':
+    case 'cutin': {
+      const tpl = sc.cutins?.find(t => t.id===a.cutin);
+      const canSetImage = tpl?.style==='layers' ? tpl.layers?.some(p => p.kind==='image' && !p.image) : !tpl?.image;
       return (
         <>
           <div className="grid2">
@@ -183,9 +200,10 @@ function ActionFields({ a, onChange }: { a: Action; onChange: (a: Action) => voi
             <TargetSelect value={a.to ?? 'all'} onChange={(to) => onChange({ ...a, to })} withAll />
           </div>
           <TextInput value={a.text} onChange={(text) => onChange({ ...a, text: text || undefined })} placeholder="出す文字（型の {文字} {セリフ} に入ります）" />
-          {!a.cutin && <AssetSelect kind="image" value={a.image} onChange={(image) => onChange({ ...a, image })} noneLabel="（画像なし）" />}
+          {canSetImage && <AssetSelect kind="image" value={a.image} onChange={(image) => onChange({ ...a, image })} noneLabel={tpl?.image ? '（型の標準画像）':'（画像なし）'} />}
         </>
       );
+    }
     case 'random':
       return (
         <>
@@ -280,6 +298,8 @@ const COND_LABEL: Record<CondOp, string> = {
   var: '変数・フラグ',
   has: '情報・アイテムを持っている',
   vote: '投票の結果',
+  voteCount: '投票の得票数',
+  voteOutcome: '投票の決着',
   clicked: 'ボタンが押された',
   visited: 'フェーズを通った',
   at: 'その場所にいる',
@@ -310,6 +330,10 @@ function defaultCond(op: Condition['op']): Condition {
       return { op: 'has', item: '', char: 'any' };
     case 'vote':
       return { op: 'vote', phase: '', option: '' };
+    case 'voteCount':
+      return { op: 'voteCount', phase: '', option: '', cmp: '>=', value: 1 };
+    case 'voteOutcome':
+      return { op: 'voteOutcome', phase: '', decided: true };
     case 'clicked':
       return { op: 'clicked', element: '', char: 'any' };
     case 'visited':
@@ -333,10 +357,16 @@ function defaultCond(op: Condition['op']): Condition {
   }
 }
 
+function VoteSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const { sc } = useEd();
+  return <Select value={value} onChange={onChange} options={[['', '（投票）'], ...voteList(sc).map((v) => [v.id, v.name] as [string, string])]} />;
+}
+
 function VoteOptionSelect({ phaseId, value, onChange }: { phaseId: string; value: string; onChange: (v: string) => void }) {
   const { sc } = useEd();
-  const ph = sc.phases.find((p) => p.id === phaseId);
-  if (!ph?.vote) return <span className="small faint">投票フェーズを選んでください</span>;
+  const ph = findVote(sc, phaseId);
+  if (!ph?.vote) return <span className="small faint">投票を選んでください</span>;
+  if (ph.vote.options === 'free') return <TextInput value={value} onChange={onChange} placeholder="回答" />;
   if (ph.vote.options === 'characters') return <CharSelect value={value} onChange={onChange} playableOnly placeholder="（選択肢）" />;
   return <Select value={value} onChange={onChange} options={[['', '（選択肢）'], ...ph.vote.options.map((o) => [o.id, o.label] as [string, string])]} />;
 }
@@ -347,7 +377,7 @@ function ElementRefSelect({ value, onChange }: { value: string; onChange: (v: st
     <select className="select" value={value} onChange={(e) => onChange(e.target.value)}>
       <option value="">（ボタンを選ぶ）</option>
       {sc.phases.flatMap((p) =>
-        (p.screen?.elements ?? []).map((el) => (
+        (phaseScreen(sc,p).screen?.elements ?? []).map((el) => (
           <option key={`${p.id}:${el.id}`} value={el.id}>
             {p.name} ／ {el.name || el.label || el.id}
           </option>
@@ -385,10 +415,24 @@ export function ConditionEditor({ value, onChange, allowNone }: { value: Conditi
           <CharSelect value={value.char ?? 'any'} onChange={(char) => onChange({ ...value, char })} extra={[['any', '誰かが持っている（公開も含む）'], ['actor', '押した人が持っている']]} playableOnly />
         </div>
       )}
-      {value?.op === 'vote' && (
+      {(value?.op === 'vote' || value?.op === 'voteCount') && (
         <div className="grid2">
-          <PhaseSelect value={value.phase} onChange={(phase) => onChange({ ...value, phase, option: '' })} filter={(p) => p.kind === 'vote'} placeholder="（投票フェーズ）" />
+          <VoteSelect value={value.phase} onChange={(phase) => onChange({ ...value, phase, option: '' })} />
           <VoteOptionSelect phaseId={value.phase} value={value.option} onChange={(option) => onChange({ ...value, option })} />
+          {value.op === 'vote' ? (
+            <label className="row">順位 <NumInput min={1} value={value.rank ?? 1} onChange={(rank) => onChange({ ...value, rank: Math.max(1, Math.round(rank)) })} /></label>
+          ) : (
+            <>
+              <Select options={CMP_LABEL.slice(2)} value={value.cmp} onChange={(cmp) => onChange({ ...value, cmp })} />
+              <NumInput value={value.value} step={0.5} onChange={(n) => onChange({ ...value, value: n })} />
+            </>
+          )}
+        </div>
+      )}
+      {value?.op === 'voteOutcome' && (
+        <div className="grid2">
+          <VoteSelect value={value.phase} onChange={(phase) => onChange({ ...value, phase })} />
+          <Select value={value.decided ? 'yes' : 'no'} options={[['yes', '決まった'], ['no', '決まらなかった']]} onChange={(v) => onChange({ ...value, decided: v === 'yes' })} />
         </div>
       )}
       {value?.op === 'clicked' && (
@@ -406,7 +450,7 @@ export function ConditionEditor({ value, onChange, allowNone }: { value: Conditi
       )}
       {value?.op === 'ballot' && (
         <div className="grid3">
-          <PhaseSelect value={value.phase} onChange={(phase) => onChange({ ...value, phase, option: '' })} filter={(p) => p.kind === 'vote'} placeholder="（投票フェーズ）" />
+          <VoteSelect value={value.phase} onChange={(phase) => onChange({ ...value, phase, option: '' })} />
           <CharSelect value={value.char} onChange={(char) => onChange({ ...value, char })} playableOnly placeholder="（投票した人）" />
           <VoteOptionSelect phaseId={value.phase} value={value.option} onChange={(option) => onChange({ ...value, option })} />
         </div>

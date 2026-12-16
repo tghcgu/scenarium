@@ -1,0 +1,11 @@
+.board-viewport, .board-fixed { z-index:3; }
+.board-fixed { pointer-events:none; }
+.board-fixed > .layer > div { pointer-events:auto; }
+.board-viewport [data-card], .board-viewport [data-card] .el { cursor:grab; }
+.board-viewport [data-card]:hover { outline:.24cqh solid var(--accent); }
+.board-viewport [data-card]:active .el { cursor:grabbing; }
+.board-camera { position:absolute; z-index:4; display:flex; left:2%; bottom:2%; background:var(--surface); border:1px solid var(--border2); }
+.board-camera button { border:0; color:var(--text); font:600 max(11px,2.3cqh) var(--font); background:none; min-width:max(28px,5.8cqh); min-height:max(28px,5.8cqh); cursor:pointer; }
+.board-camera button:nth-child(2) { font-size:max(10px,1.9cqh); font-variant-numeric:tabular-nums; }
+.board-camera button:disabled { opacity:.44; cursor:default; }
+.board-camera button:not(:disabled):hover { background:var(--surface3); color:var(--accent-2); }

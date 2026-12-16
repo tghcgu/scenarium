@@ -9,10 +9,11 @@
 // =====================================================================
 import type { Action, Cmp, Condition, PhaseTrigger, Scenario, VarValue } from './scenario';
 import { findAsset, findCharacter, findRef, normalizeName } from './scenario';
+import { findVote } from './voting';
 
 export type SpritePos = 'left' | 'center' | 'right' | 'auto';
 /** 文字の窓を出さずに止まる場面：何もない画面 / 全画面の画像 / 真ん中の大きな文字 / タイトル */
-export type StopKind = 'blank' | 'full' | 'center' | 'title';
+export type StopKind = 'blank' | 'full' | 'center' | 'title' | 'video';
 /** ボイスの流し方：終わるまで次へ進めない（終わったら自動で次へ）／途中で次へ進める／流し続ける */
 export type VoiceMode = 'block' | 'skip' | 'keep';
 
@@ -29,7 +30,7 @@ export type ScriptOp =
   | { k: 'say'; line: number; name: string; char?: string; text: string; expr?: string }
   | { k: 'narr'; line: number; text: string }
   | { k: 'heading'; line: number; text: string }
-  | { k: 'stop'; line: number; mode: StopKind; text?: string }
+  | { k: 'stop'; line: number; mode: StopKind; text?: string; asset?: string }
   | { k: 'page'; line: number }
   | { k: 'bg'; line: number; asset: string | null }
   | { k: 'bgm'; line: number; asset: string | null }
@@ -48,6 +49,7 @@ export type ScriptOp =
   | { k: 'cutin'; line: number; name: string; text?: string }
   | { k: 'act'; line: number; action: Action }
   | { k: 'choice'; line: number; who: ChooserSpec; prompt?: string; options: ChoiceOption[] }
+  | { k: 'vote'; line: number; id: string; name: string }
   | { k: 'jmpIfNot'; line: number; cond: Condition; to: number }
   | { k: 'jmp'; line: number; to: number }
   | { k: 'reader'; line: number; who: string }; // 'anyone' | 'gm' | 'default' | 'char:<キャラID>'
@@ -65,7 +67,7 @@ export interface ScriptProgram {
 }
 
 export type ScriptContext = Pick<Scenario, 'characters' | 'items' | 'variables' | 'assets' | 'phases' | 'locations'> &
-  Partial<Pick<Scenario, 'look' | 'handouts' | 'cutins'>>;
+  Partial<Pick<Scenario, 'look' | 'handouts' | 'cutins' | 'timerPools' | 'votes'>>;
 
 export function isDisplayOp(op: ScriptOp): op is DisplayOp {
   return op.k === 'say' || op.k === 'narr' || op.k === 'heading' || op.k === 'stop';
@@ -185,13 +187,13 @@ function resolveLocation(c: Compiler, ref: string): string {
   return l.id;
 }
 
-function resolveAsset(c: Compiler, ref: string, kind: 'image' | 'audio'): string {
+function resolveAsset(c: Compiler, ref: string, kind: 'image' | 'audio' | 'video'): string {
   const a = findAsset(c.ctx.assets, ref.trim());
   if (!a) {
     err(c, `素材「${ref.trim()}」が見つかりません（素材でアップロードしてください）`);
     return ref.trim();
   }
-  if (a.kind !== kind) err(c, `素材「${a.name}」は${kind === 'image' ? '画像' : '音声'}ではありません`);
+  if (a.kind !== kind) err(c, `素材「${a.name}」は${kind === 'image' ? '画像' : kind === 'video' ? '動画' : '音声'}ではありません`);
   return a.id;
 }
 
@@ -228,20 +230,26 @@ function parseAnd(c: Compiler, expr: string): Condition {
   return parseAtom(c, expr);
 }
 
+function resolveVote(c: Compiler, ref: string) {
+  const found = findVote(c.ctx, ref.trim());
+  if (!found) err(c, `投票「${ref.trim()}」が見つかりません`);
+  return found?.id ?? ref.trim();
+}
+
 function voteOptionId(c: Compiler, phaseId: string, optRef: string): string {
-  const phase = c.ctx.phases.find((p) => p.id === phaseId);
+  const phase = findVote(c.ctx, phaseId);
   if (phase?.vote) {
+    if (phase.vote.options === 'free') return optRef;
     if (phase.vote.options === 'characters') {
       const ch = findCharacter(c.ctx.characters, optRef);
       if (ch) return ch.id;
       err(c, `投票の選択肢「${optRef}」（キャラクター）が見つかりません`);
     } else {
-      const o = findRef(phase.vote.options.map((x) => ({ id: x.id, name: x.label })), optRef);
+      const o = findRef(phase.vote.options.map((x) => ({ id: x.id, name: x.label })), optRef)
+        ?? phase.vote.options.find((x) => x.sourceLabel && normalizeName(x.sourceLabel) === normalizeName(optRef));
       if (o) return o.id;
       err(c, `投票の選択肢「${optRef}」が見つかりません`);
     }
-  } else if (phase) {
-    err(c, `フェーズ「${phase.name}」は投票フェーズではありません`);
   }
   return optRef;
 }
@@ -270,7 +278,7 @@ function parseAtom(c: Compiler, raw: string): Condition {
 
   m = /^(?:vote|投票)\s*[:：]\s*(.+?)\s*(?:==|=|＝)\s*(.+)$/i.exec(s);
   if (m) {
-    const phaseId = resolvePhase(c, m[1]);
+    const phaseId = resolveVote(c, m[1]);
     return { op: 'vote', phase: phaseId, option: voteOptionId(c, phaseId, m[2].trim()) };
   }
 
@@ -354,13 +362,13 @@ export function parseTextCondition(c: Compiler, raw: string): Condition {
   if (m) return { op: 'var', var: resolveVar(c, m[1]), cmp: 'truthy' };
   m = /^vote\s*:\s*(.+?)\s*:\s*(\d+)\s*=\s*(.+)$/i.exec(s);
   if (m) {
-    if (m[2] !== '1') err(c, '投票の条件は1位（:1=）だけ使えます');
-    const phaseId = resolvePhase(c, m[1]);
-    return { op: 'vote', phase: phaseId, option: voteOptionId(c, phaseId, m[3].trim()) };
+    if (!Number(m[2])) err(c, '投票の順位は1以上で指定してください');
+    const phaseId = resolveVote(c, m[1]);
+    return { op: 'vote', phase: phaseId, option: voteOptionId(c, phaseId, m[3].trim()), rank: Number(m[2]) };
   }
   m = /^ballot\s*:\s*(.+?)\s*:\s*(.+?)\s*=\s*(.+)$/i.exec(s);
   if (m) {
-    const phaseId = resolvePhase(c, m[1]);
+    const phaseId = resolveVote(c, m[1]);
     return { op: 'ballot', phase: phaseId, char: resolveCharId(c, m[2]) ?? m[2], option: voteOptionId(c, phaseId, m[3].trim()) };
   }
   m = /^(clue|ho)\s*:\s*(.+?)(?:\s*@\s*(.+?))?(?:\s*=\s*([01]))?$/i.exec(s);
@@ -758,6 +766,16 @@ function parseTag(c: Compiler, rawInner: string): TagResult | null {
         return { ops: [] };
       }
       const sec = Number(m[3]);
+      const pools = c.ctx.timerPools ?? [];
+      if (pools.length && m[1]) {
+        const p = findRef(pools, m[1]);
+        if (!p || sec > 604800) {
+          err(c, !p ? `時間プール「${m[1]}」が見つかりません` : '時間プールは604800秒までです');
+          return { ops: [] };
+        }
+        return { ops: [{ k: 'act', line: L, action: { do: 'timerPool', pool: p.id, op: m[2] === '=' ? 'set' : 'add', seconds: m[2] === '-' ? -sec : sec } }] };
+      }
+      // 時間プールのない旧作は、これまで通りその場のタイマーを変える
       const action: Action = m[2] === '=' ? { do: 'timer', op: 'start', seconds: sec } : { do: 'timer', op: 'add', seconds: m[2] === '-' ? -sec : sec };
       return { ops: [{ k: 'act', line: L, action }] };
     }
@@ -775,12 +793,12 @@ function parseTag(c: Compiler, rawInner: string): TagResult | null {
       return { ops: [], blankLine: true };
     case 'メモ':
       return { ops: [] };
-    case '投票':
-      err(c, '読み合わせの途中の投票は「@選択肢 投票」で書いてください');
-      return { ops: [] };
+    case '投票': {
+      const id = resolveVote(c, a0);
+      return { ops: [{ k: 'vote', line: L, id, name: a0 }], stop: true };
+    }
     case '動画':
-      err(c, '動画にはまだ対応していません');
-      return { ops: [] };
+      return { ops: [{ k: 'stop', line: L, mode: 'video', asset: resolveAsset(c, a0, 'video') }], stop: true };
   }
 
   // <画像名> <画像名|x=50|y=25|scale=45> <画像名削除>
@@ -1413,6 +1431,8 @@ export const NOTATION: NotationEntry[] = [
   { group: '配る・進める', label: 'ポップアップ', snippet: '@ポップアップ 表示する文', help: '全員の画面に表示します' },
   { group: '配る・進める', label: '別のフェーズへ', snippet: '<フェーズ移動:フェーズ名>', help: '@フェーズ移動 フェーズ名 でも書けます' },
   { group: '配る・進める', label: 'タイマー', snippet: '@タイマー 5分', help: '「@タイマー +60」で延長、「@タイマー 停止」。<時間プール:名前+30> でも延長できます' },
+  { group: '配る・進める', label: '時間プール', snippet: '<時間プール:名前+30>', help: '名前を指定して、+30 で延長、-30 で短縮、=60 で残りを60秒にします' },
+  { group: '演出', label: '動画', snippet: '<動画:素材名>', help: '1行だけで書きます。動画が終わると、次の段落へ進みます' },
   { group: '配る・進める', label: '場所へ移動', snippet: '@移動 場所名', help: '全員をその場所へ（Discordのボイスも自動で移動）。「→ キャラ名」でその人だけ' },
   { group: '配る・進める', label: '合図で処理を動かす', snippet: '<CUE:合図の名前>', help: 'フェーズの「時間・合図で動く処理」で、同じ名前の合図を作っておきます' },
   { group: '変数・分岐', label: '変数を変える', snippet: '@変数 変数名 = 1', help: '名前だけ書くとオン（true）' },

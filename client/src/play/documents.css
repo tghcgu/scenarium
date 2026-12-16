@@ -1,0 +1,11 @@
+.stage-window.document-reader { height:75%; max-height:75%; }
+.document-reader .sw-head { flex:none; white-space:nowrap; }
+.document-reader .sw-body { flex:1; overflow-wrap:anywhere; }
+.document-reader .ho-tab { font-size:max(11px,2.5cqh); padding:1cqh 1cqw; }
+.document-reader .ho-tab:disabled { opacity:.4; cursor:default; }
+.document-reader .sw-title { min-width:0; }
+.document-reader .sw-foot { margin-top:2cqh; }
+.document-note { opacity:.8; margin-bottom:1.6cqh; }
+.document-paper { position:absolute; inset:0; z-index:-1; width:100%; height:100%; object-fit:cover; opacity:.26; pointer-events:none; }
+.document-face { height:6cqh; width:6cqh; object-fit:cover; }
+.document-picture { display:block; margin:0 auto 1.6cqh; max-width:100%; max-height:49cqh; object-fit:contain; }

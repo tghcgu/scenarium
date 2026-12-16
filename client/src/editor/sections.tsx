@@ -1,10 +1,16 @@
 // 基本設定・キャラクター・情報アイテム・素材・変数
 import { useState } from 'react';
+import { CutinDesigner, CutinPreview, presetLayers } from './CutinDesigner';
+import { assetUsage } from '../../../shared/review';
+import { phaseScreen } from '../../../shared/board';
 import type { Character, CutinTemplate, Handout, Item, ItemKind, Location, Variable } from '../../../shared/scenario';
 import { createLocation, defaultHud, ITEM_KIND_LABEL, newId } from '../../../shared/scenario';
 import { ActionsEditor, ConditionEditor } from './ActionsEditor';
 import { ScreenEditor } from './ScreenEditor';
-import { api } from '../lib/api';
+import { CharacterOptions } from './CharacterOptions';
+import { ProgramSettings } from './ProgramSettings';
+import { MediaUpload } from './MediaUpload';
+import { CardRules } from './CardRules';
 import { copyText, cx } from '../lib/util';
 import { RichText } from '../ui/RichText';
 import { toast } from '../ui/Toasts';
@@ -83,6 +89,8 @@ export function MetaEditor() {
             ]}
           />
         </Field>
+        <Toggle checked={!!meta.endRevealAll} onChange={(v) => m((d) => (d.endRevealAll = v || undefined))} label="ゲーム終了後に全員のHO・手がかり・読み合わせを公開する" />
+        <Toggle checked={!!meta.allowSpotlight} onChange={v => m(d => { d.allowSpotlight = v || undefined; })} label="全体に公開したカードに「注目する」を表示する" />
       </div>
       <div className="card">
         <div className="side-h">見た目と音</div>
@@ -96,8 +104,26 @@ export function MetaEditor() {
           <Field label="タイトル画面のBGM">
             <AssetSelect kind="audio" value={look.titleBgm} onChange={(v) => l((d) => (d.titleBgm = v))} />
           </Field>
+          <Field label="タイトルロゴ" help="ロビーと台本の「&lt;タイトル演出&gt;」で、タイトル文字の代わりに出します。">
+            <AssetSelect kind="image" value={look.titleLogo} onChange={(v) => l((d) => (d.titleLogo = v))} />
+          </Field>
+          <Field label="ロゴの動き">
+            <Select value={look.logoMotion ?? 'none'} onChange={(v) => l((d) => (d.logoMotion = v))}
+              options={[[ 'none', 'なし' ], [ 'fade', 'ふわっと出る' ], [ 'slide', '横から流れる' ], [ 'zoom', '大きくなる' ], [ 'shine', '光が走る' ], [ 'reveal', '左から順に見える' ]]} />
+          </Field>
+          <Field label="ロビーのタイトルとボタンの位置">
+            <Select value={look.lobbyPosition ?? 'center'} onChange={(v) => l((d) => (d.lobbyPosition = v))} options={[[ 'top', '上' ], [ 'center', '中央' ], [ 'bottom', '下' ]]} />
+          </Field>
           <Field label="テーマ色">
             <ColorInput value={look.accent} onChange={(v) => l((d) => (d.accent = v), 'accent')} />
+          </Field>
+          <Field label="UIテーマ">
+            <Select value={look.theme ?? 'ink'} onChange={v => l(d => { d.theme = v; })} options={[
+              ['ink','墨と真鍮'], ['paper','古い便箋'], ['ocean','夜の海'], ['rose','ワインレッド'], ['forest','深い森'], ['mono','モノクロ'],
+            ]}/>
+          </Field>
+          <Field label="「次へ」の画像">
+            <AssetSelect kind="image" value={look.nextImage} onChange={v => l(d => { d.nextImage = v; })}/>
           </Field>
           <Field label="文字">
             <Select value={look.font ?? 'gothic'} onChange={(v) => l((d) => (d.font = v))} options={[['gothic', 'ゴシック'], ['mincho', '明朝']]} />
@@ -114,6 +140,22 @@ export function MetaEditor() {
             />
           </Field>
         </div>
+      </div>
+      <div className="card mt">
+        <div className="side-h">エンドカード</div>
+        <div className="grid2">
+          <Field label="画像の形">
+            <Select value={look.endCard?.shape ?? ''} onChange={v => l(d => { d.endCard = v ? {...d.endCard, shape:v} : undefined; })} options={[
+              ['','標準'],['wide','横長 16:9'],['portrait','縦長 9:16'],['square','正方形 1:1'],['photo','写真 3:2'],
+            ]}/>
+          </Field>
+          {look.endCard && <Field label="背景"><AssetSelect kind="image" value={look.endCard.background} onChange={v => l(d => { d.endCard!.background = v; })}/></Field>}
+        </div>
+        {look.endCard && <div className="row">
+          <Toggle label="配役" checked={look.endCard.showCast !== false} onChange={v => l(d => { d.endCard!.showCast = v; })}/>
+          <Toggle label="エンディング" checked={look.endCard.showEnding !== false} onChange={v => l(d => { d.endCard!.showEnding = v; })}/>
+          <Toggle label="日付" checked={look.endCard.showDate !== false} onChange={v => l(d => { d.endCard!.showDate = v; })}/>
+        </div>}
       </div>
       <div className="card mt">
         <div className="side-h">読み合わせ（台本）の進み方</div>
@@ -150,6 +192,7 @@ export function MetaEditor() {
           )}
         </div>
       </div>
+      <ProgramSettings />
     </div>
   );
 }
@@ -214,10 +257,12 @@ export function CharactersEditor() {
               </Field>
             </div>
             {!c.playable && (
-              <Field label="GMがいない時に、このNPCのセリフを読むPL" help="GMがいる部屋ではGMが読みます。台本の @読み手 が優先です">
+              <Field label="このNPCのセリフを読むPL" help="台本の @読み手 が優先です">
                 <CharSelect value={c.reader ?? ''} onChange={(v) => u((d) => (d.reader = v || undefined))} playableOnly placeholder="（地の文と同じ人）" />
+                {c.reader && <Toggle label="GMがいるときはGMを優先する" checked={c.gmPriority !== false} onChange={(v) => u((d) => (d.gmPriority = v))} />}
               </Field>
             )}
+            <CharacterOptions key={c.id} c={c} update={u} />
             <Field label="表情差分（台本の「キャラ名（表情）「セリフ」」や「@立ち絵 名前 表情」で使います）">
               <div className="act-list">
                 {(c.sprites ?? []).map((sp, i) => (
@@ -274,7 +319,8 @@ export function ItemsEditor() {
     setSelId(ni.id);
   };
   const usedIn = (id: string) =>
-    ed.sc.phases.filter((p) => (p.screen?.elements ?? []).some((e) => e.gives?.includes(id) || e.item === id) || (p.body ?? '').includes(ed.sc.items.find((x) => x.id === id)?.name ?? '\u0000')).map((p) => p.name);
+    ed.sc.phases.filter((p) => p.documents?.pages.some(page => page.kind !== 'handout' && page.ref === id)
+      || (phaseScreen(ed.sc,p).screen?.elements ?? []).some((e) => e.gives?.includes(id) || e.item === id) || (p.body ?? '').includes(ed.sc.items.find((x) => x.id === id)?.name ?? '\u0000')).map((p) => p.name);
   return (
     <div className="ed-page">
       <div className="ed-h1">情報・アイテム</div>
@@ -335,7 +381,9 @@ export function ItemsEditor() {
             <div className="row">
               <Toggle checked={it.revealable !== false} onChange={(v) => u((d) => (d.revealable = v ? undefined : false))} label="持ち主が全体に公開できる" />
               <Toggle checked={it.transferable !== false} onChange={(v) => u((d) => (d.transferable = v ? undefined : false))} label="持ち主が他の人に渡せる" />
+              <Toggle checked={it.showable !== false} onChange={(v) => u((d) => (d.showable = v))} label="持ち主が特定の人に見せられる" />
             </div>
+            <CardRules item={it} update={u} />
             <div className="small faint mt">使っている場所：{usedIn(it.id).join('、') || 'なし'}</div>
             <hr />
             <button
@@ -358,59 +406,81 @@ export function ItemsEditor() {
 // ---------------------------------------------------------------- 素材
 export function AssetsEditor() {
   const ed = useEd();
-  const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const assets = ed.sc.assets;
-  const doUpload = async (files: FileList | File[]) => {
+  const usage = assetUsage(ed.sc);
+  const unused = assets.filter(a => a.kind === 'image' && !usage.get(a.id)?.length);
+  const [marked,setMarked] = useState<string[] | null>(null);
+  const doUpload = async (files: File[]) => {
     setBusy(true);
-    const added = await ed.upload(files);
-    setBusy(false);
-    if (added.length) toast(`${added.length}件アップロードしました`, 'success');
+    try {
+      const added = await ed.upload(files);
+      if (added.length) toast(`${added.length}件アップロードしました`, 'success');
+    } finally { setBusy(false); }
   };
   return (
     <div className="ed-page">
       <div className="ed-h1">素材</div>
-      <div className="ed-lead">背景・立ち絵・アイテム画像・BGM・効果音。名前は台本（@背景 名前）から呼び出すときに使います。</div>
-      <label
-        className={cx('dropzone', over && 'over')}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setOver(true);
-        }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setOver(false);
-          if (e.dataTransfer.files.length) void doUpload(e.dataTransfer.files);
-        }}
-        style={{ display: 'block', cursor: 'pointer' }}
-      >
-        {busy ? 'アップロード中…' : 'ここにファイルをドロップ、またはクリックして選択（画像：png/jpg/gif/webp/svg　音声：mp3/ogg/wav/m4a）'}
-        <input
-          type="file"
-          multiple
-          hidden
-          accept="image/*,audio/*"
-          onChange={(e) => {
-            if (e.target.files?.length) void doUpload(e.target.files);
-            e.target.value = '';
-          }}
-        />
-      </label>
+      <div className="ed-lead">画像・音声・動画・PDFを登録します。台本の「&lt;背景:名前&gt;」などには、ここで付けた名前を使います。</div>
+      <MediaUpload busy={busy} onUpload={doUpload}/>
+      {unused.length > 0 && <div className="mt mb">
+        {marked === null ? <button className="btn btn-sm" onClick={() => setMarked(unused.map(a => a.id))}>未使用の画像を確認（{unused.length}）</button> : <>
+          <div className="small muted">現在の作品でID・名前・ファイル名が見つからない画像です。保存履歴や他の卓で使っている場合もあります。</div>
+          <div className="row mb">{unused.map(a => <label className="check" key={a.id}>
+            <input type="checkbox" checked={marked.includes(a.id)} onChange={e => setMarked(e.target.checked ? [...marked,a.id] : marked.filter(id => id !== a.id))}/>
+            <img alt="" src={ed.assetUrl(a.id)} width="48"/>{a.name}
+          </label>)}</div>
+          <button className="btn btn-sm" disabled={busy || !marked.length} onClick={async () => {
+            if (!confirm('選択した画像を削除します。保存履歴からも戻せません。よろしいですか？')) return;
+            setBusy(true);
+            try { for (const a of unused) if (marked.includes(a.id)) await ed.removeAsset(a.id); }
+            catch(e) { toast((e as Error).message,'error'); }
+            finally { setBusy(false); setMarked(null); }
+          }}>選択した画像を削除</button> <button className="btn btn-sm" onClick={() => setMarked(null)}>閉じる</button>
+        </>}
+      </div>}
       {assets.length === 0 ? (
         <div className="empty">まだ素材がありません</div>
       ) : (
         <div className="asset-grid">
           {assets.map((a, i) => (
             <div key={a.id} className="asset-card">
-              <div className="asset-thumb">{a.kind === 'image' ? <img src={ed.assetUrl(a.id)} alt="" /> : <span className="muted small">音声</span>}</div>
+              <div className="asset-thumb">
+                {a.kind === 'image' && <img src={ed.assetUrl(a.id)} alt="" />}
+                {a.kind === 'video' && <video src={ed.assetUrl(a.id)} controls preload="metadata" style={{ width: '100%', height: '100%' }} />}
+                {a.kind === 'audio' && <span className="muted small">音声</span>}
+                {a.kind === 'pdf' && <a href={ed.assetUrl(a.id)} target="_blank" rel="noopener noreferrer">PDFを開く</a>}
+              </div>
               <div className="asset-body">
+                <div className="small muted ellipsis" title={usage.get(a.id)?.join('、')}>参照候補　{usage.get(a.id)?.join('、') || 'なし'}</div>
                 <input className="input input-sm" value={a.name} onChange={(e) => ed.update((d) => (d.assets[i].name = e.target.value), { coalesce: `asset.${a.id}` })} />
                 {a.kind === 'audio' && <audio src={ed.assetUrl(a.id)} controls style={{ width: '100%', height: 30 }} />}
+                {(a.kind === 'audio' || a.kind === 'video') && (
+                  <details className="small">
+                    <summary>再生設定</summary>
+                    <Field label="音量（%）">
+                      <NumInput min={0} max={100} value={a.volume ?? 100} onChange={(v) => ed.update((d) => (d.assets[i].volume = Math.max(0, Math.min(v, 100))))} />
+                    </Field>
+                    {a.kind === 'video' ? (
+                      <Toggle label="スキップを許可" checked={a.allowSkip} onChange={(v) => ed.update((d) => (d.assets[i].allowSkip = v))} />
+                    ) : (
+                      <>
+                        <Field label="繰り返し" help="ボイス・終了を待つ音は1回だけ再生します">
+                          <Select value={a.loop == null ? 'default' : a.loop ? 'yes' : 'no'} onChange={(v) => ed.update((d) => (d.assets[i].loop = v === 'default' ? undefined : v === 'yes'))} options={[[ 'default', 'BGMのみ' ], [ 'yes', 'する' ], [ 'no', 'しない' ]]} />
+                        </Field>
+                        {(['fadeIn', 'fadeOut'] as const).map((key) => (
+                          <Field key={key} label={key === 'fadeIn' ? 'フェードイン（秒）' : 'フェードアウト（秒）'}>
+                            <NumInput min={0} max={60} step={0.1} value={a[key] ?? 0} onChange={(v) => ed.update((d) => (d.assets[i][key] = Math.max(0, Math.min(60, v))))} />
+                          </Field>
+                        ))}
+                      </>
+                    )}
+                  </details>
+                )}
                 <div className="row">
-                  <button className="btn btn-sm" onClick={async () => (await copyText(a.kind === 'image' ? `@背景 ${a.name}` : `@BGM ${a.name}`)) && toast('台本用の記法をコピーしました')}>
+                  {a.kind !== 'pdf' && <button className="btn btn-sm" onClick={async () => (await copyText(`<${a.kind === 'image' ? '背景' : a.kind === 'video' ? '動画' : 'BGM'}:${a.name}>`)) && toast('台本用の記法をコピーしました')}>
                     記法をコピー
-                  </button>
+                  </button>}
                   <span className="spacer" />
                   <button
                     className="icon-btn"
@@ -418,8 +488,7 @@ export function AssetsEditor() {
                     onClick={async () => {
                       if (!confirm(`素材「${a.name}」を削除しますか？（使っている場所では表示されなくなります）`)) return;
                       try {
-                        await api('DELETE', `/api/scenarios/${ed.sc.id}/assets/${a.id}`);
-                        ed.update((d) => (d.assets = d.assets.filter((x) => x.id !== a.id)));
+                        await ed.removeAsset(a.id);
                       } catch (e) {
                         toast((e as Error).message, 'error');
                       }
@@ -582,6 +651,27 @@ export function LocationsEditor() {
                   <Toggle checked={loc.hidden} onChange={(v) => u((l) => (l.hidden = v || undefined))} label="メニューに出さない（ボタンでだけ行ける）" />
                 </Field>
               </div>
+              <Field label="定員（0は制限なし）">
+                <NumInput min={0} value={loc.capacity ?? 0} onChange={(n) => u((l) => (l.capacity = Math.max(0, Math.round(n)) || undefined))} />
+              </Field>
+              <Field label="入れるキャラクター（未選択なら全員）">
+                <div className="row">
+                  {ed.sc.characters.filter((c) => c.playable).map((c) => (
+                    <Toggle key={c.id} label={c.name} checked={loc.allowedCharacterIds?.includes(c.id)}
+                      onChange={(on) => u((l) => { l.allowedCharacterIds = on ? [...(l.allowedCharacterIds ?? []), c.id] : l.allowedCharacterIds?.filter((id) => id !== c.id); })} />
+                  ))}
+                </div>
+              </Field>
+              <Field label="ここから探索を始めるキャラクター" help="キャラクターごとに1か所。フェーズの開始場所より優先します。">
+                <div className="row">
+                  {ed.sc.characters.filter((c) => c.playable).map((c) => (
+                    <Toggle key={c.id} label={c.name} checked={loc.initialCharacterIds?.includes(c.id)} onChange={(on) => ed.update((d) => {
+                      for (const other of d.locations ?? []) if (other.initialCharacterIds) other.initialCharacterIds = other.initialCharacterIds.filter((id) => id !== c.id);
+                      if (on) (d.locations![idx].initialCharacterIds ??= []).push(c.id);
+                    })} />
+                  ))}
+                </div>
+              </Field>
               <DocArea label="入った時に出す説明（任意）" rows={2} value={loc.description} onChange={(v) => u((l) => (l.description = v || undefined), 'desc')} />
               <div className="grid2">
                 <div>
@@ -637,7 +727,7 @@ export function HudEditor() {
         screen={sc.hud ?? defaultHud()}
         mutate={(d) => (d.hud ??= defaultHud())}
         hud
-        note="「＋ システムボタン」で追加し、右の「ボタンの役目」で種類を選びます。準備完了・次へ・タイマーなどは、使える時だけ表示されます。"
+        note="「＋ システムボタン」で追加し、右の「ボタンの役目」で種類を選びます。「チュートリアル」を置くと遊び方を図で確認できます。準備完了・次へ・タイマーなどは、使える時だけ表示されます。"
       />
       {custom && (
         <button
@@ -697,6 +787,10 @@ export function HandoutsEditor() {
               </Field>
             </div>
             <Toggle checked={!!h.atStart} onChange={(v) => u((d) => (d.atStart = v || undefined))} label="ゲーム開始時に配る" />
+            <div className="grid2 mt">
+              <Field label="添付PDF"><AssetSelect kind="pdf" value={h.pdf} onChange={v => u(d => { d.pdf = v; })}/></Field>
+              <Field label="見出し画像"><AssetSelect kind="image" value={h.background} onChange={v => u(d => { d.background = v; })}/></Field>
+            </div>
             <DocArea
               label="本文"
               rows={14}
@@ -728,6 +822,7 @@ const CUTIN_STYLE: [CutinTemplate['style'], string][] = [
   ['slash', '帯（ななめ）'],
   ['card', 'カード'],
   ['center', '文字だけ（真ん中）'],
+  ['layers', '部品を重ねる'],
 ];
 
 export function CutinsEditor() {
@@ -767,25 +862,29 @@ export function CutinsEditor() {
                 <TextInput value={c.name} onChange={(v) => u((d) => (d.name = v), 'name')} />
               </Field>
               <Field label="形">
-                <Select value={c.style} onChange={(v) => u((d) => (d.style = v))} options={CUTIN_STYLE} />
+                <Select value={c.style} onChange={v => u(d => {
+                  d.style = v;
+                  if (v==='layers') d.layers ??= presetLayers('line');
+                })} options={CUTIN_STYLE} />
               </Field>
             </div>
-            <Field label="出す文字" help="{セリフ}（その行のセリフ）、{キャラ名}（話している人）、{文字}（<カットイン:名前|文字> の文字）、{フェーズ名} が使えます">
+            <CutinPreview key={'preview-'+c.id} c={c}/>
+            {c.style==='layers' ? <CutinDesigner key={'layers-'+c.id} c={c} update={u}/> : <Field label="出す文字" help="{セリフ}（その行のセリフ）、{キャラ名}（話している人）、{文字}（<カットイン:名前|文字> の文字）、{フェーズ名}、{結果} が使えます">
               <TextInput value={c.text} onChange={(v) => u((d) => (d.text = v || undefined), 'text')} />
-            </Field>
+            </Field>}
             <div className="grid2">
-              <Field label="画像">
+              <Field label={c.style==='layers' ? '標準画像':'画像'}>
                 <AssetSelect kind="image" value={c.image} onChange={(v) => u((d) => (d.image = v))} noneLabel="（画像なし）" />
               </Field>
               <Field label="効果音">
                 <AssetSelect kind="audio" value={c.se} onChange={(v) => u((d) => (d.se = v))} noneLabel="（なし）" />
               </Field>
-              <Field label="帯の色">
+              {c.style!=='layers' && <Field label="帯の色">
                 <ColorInput value={c.color} onChange={(v) => u((d) => (d.color = v), 'color')} allowEmpty />
-              </Field>
-              <Field label="文字の色">
+              </Field>}
+              {c.style!=='layers' && <Field label="文字の色">
                 <ColorInput value={c.fg} onChange={(v) => u((d) => (d.fg = v), 'fg')} allowEmpty />
-              </Field>
+              </Field>}
               <Field label="出しておく秒数">
                 <NumInput value={c.seconds ?? 2} min={0.3} max={30} step={0.1} onChange={(v) => u((d) => (d.seconds = v === 2 ? undefined : Math.min(30, Math.max(0.3, v))), 'sec')} />
               </Field>

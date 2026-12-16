@@ -5,18 +5,25 @@ import type {
   Action,
   AdvanceMode,
   Condition,
+  Item,
   Location,
   Phase,
   Scenario,
   Screen,
   ScreenElement,
+  TimerPool,
   Variable,
   VarValue,
 } from '../../shared/scenario';
 import { defaultHud, findAsset, findCharacter, findRef, normalizeAnswer, normalizeName } from '../../shared/scenario';
+import { boardPoint, movableElement, phaseScreen } from '../../shared/board';
+import { canDeal, deckRules, drawOptions, shuffleDecks, type Decks } from './decks';
 import type { DisplayOp, ScriptOp, ScriptProgram } from '../../shared/script';
 import { compileCondition, compileScript, isDisplayOp } from '../../shared/script';
-import type { FxEvent, Role, RoomMode, RoomStatus } from '../../shared/protocol';
+import { makeCutin } from '../../shared/cutin';
+import { findVote, phaseVotes } from '../../shared/voting';
+import { applyRules, ballotError, candidates, choices, commitDrafts, concealed, currentPoll, decide, displayAnswer, electorate, ranked, tally, undoRules, voteState, type Poll } from './votes';
+import type { FxEvent, PauseKind, Role, RoomMode, RoomStatus } from '../../shared/protocol';
 
 export class GameError extends Error {}
 
@@ -38,6 +45,8 @@ export interface Member {
 
 export interface ItemState {
   holder: string | null;
+  holders?: string[]; // 何人でも調べられるカードの持ち主
+  acquired?: string[]; // 調べたキャラ（譲渡した後も残す）
   public: boolean;
   shared: string[];
   at?: number;
@@ -75,10 +84,13 @@ export interface ScriptLook {
 
 export interface ScriptState extends ScriptLook {
   phaseId: string;
+  cursor?: string;
+  groupId?: string;
   ip: number;
   shown: number[];
   done: boolean;
   choice: { ip: number; votes: Record<string, number> } | null;
+  voteId?: string;
   /** <ウェイト:秒> で「次へ」を押せない時間 */
   waitUntil?: number;
   /** 「戻る」用：「次へ」を押す前の状態（新しい物が最後）。アイテムや変数が変わる処理をまたいでは戻れない */
@@ -97,7 +109,12 @@ function restoreLook(s: ScriptState, look: ScriptLook) {
 }
 
 export interface VoteState {
-  ballots: Record<string, string>;
+  ballots: Record<string, string | string[]>;
+  drafts?: Record<string, string[]>;
+  round?: number;
+  deadline?: number;
+  runoff?: string[];
+  changes?: { id: string; before: VarValue; after: VarValue }[];
   closed: boolean;
   result?: string | null;
   tie?: string[];
@@ -141,7 +158,16 @@ export interface DiscordLink {
   locVoice?: Record<string, string>; // 場所ID → ボイスチャンネルID
 }
 
+interface Reading {
+  id: string;
+  name: string;
+  members: string[];
+  script: ScriptState;
+}
+
 export interface RoomData {
+  spotlight?: { item: string; by: string; until: number };
+  gameRound?: { id: string; players: string[]; finished: string[]; closed: boolean };
   v: 1;
   id: string;
   code: string;
@@ -152,16 +178,24 @@ export interface RoomData {
   test: boolean;
   allowGuests: boolean;
   status: RoomStatus;
+  pause?: { kind: PauseKind; by: string; at: number; channels?: Record<string, string> };
   members: Member[];
   phaseIndex: number;
   visited: string[];
   script: ScriptState | null;
+  readings?: Reading[];
+  readingFocus?: Record<string, string>;
+  readingHistory?: { phase: string; group?: string; shown: number[] }[];
+  groupBgm?: Record<string, string | null>;
   screenBg: string | null;
   vars: Record<string, VarValue>;
   charVars: Record<string, Record<string, VarValue>>;
   items: Record<string, ItemState>;
   clicks: Record<string, string[]>;
+  decks?: Decks;
+  cardPositions?: Record<string, { x: number; y: number }>;
   votes: Record<string, VoteState>;
+  voteIndex?: number;
   timer: TimerState;
   bgm: string | null;
   chat: ChatMsg[];
@@ -178,6 +212,11 @@ export interface RoomData {
   hos?: Record<string, string[] | 'all'>;
   /** 今のフェーズに入った時刻と、もう動いた「時間・合図で動く処理」 */
   phaseAt?: number;
+  /** 入場とプレイ開始を分ける。確認待ちの時間はプレイ時間に含めない。 */
+  enteredAt?: number;
+  chapter?: boolean;
+  gate?: { id: string; stage: 'start' | 'timer' | 'end' | 'chapter'; by: 'all' | 'gm'; confirmed: string[]; line?: number; until?: number };
+  poolRemaining?: Record<string, number>; // ミリ秒。使用中のプールは timer の方が最新
   fired?: string[];
 }
 
@@ -189,6 +228,7 @@ export interface FxRecord {
 }
 
 export type DiscordEvent =
+  | { type: 'emergency'; at: number; restore?: Record<string, string> }
   | { type: 'phase'; phase: Phase }
   | { type: 'ended' }
   | { type: 'message'; text: string }
@@ -305,12 +345,24 @@ function resetGameState(d: RoomData) {
     d.items[it.id] = { holder, public: init === 'public', shared: [] };
   }
   d.clicks = {};
+  d.decks = shuffleDecks(sc, () => randomId(12));
+  d.cardPositions = {};
   d.votes = {};
   d.hos = {};
   d.fired = [];
   d.phaseAt = undefined;
+  d.gameRound = undefined;
+  d.spotlight = undefined;
+  d.enteredAt = undefined;
+  d.chapter = undefined;
+  d.gate = undefined;
+  d.poolRemaining = Object.fromEntries((sc.timerPools ?? []).map((p) => [p.id, p.initialSeconds * 1000]));
   d.visited = [];
   d.script = null;
+  d.readings = undefined;
+  d.readingFocus = undefined;
+  d.readingHistory = undefined;
+  d.groupBgm = undefined;
   d.screenBg = null;
   d.phaseIndex = -1;
   d.timer = { running: false };
@@ -320,6 +372,7 @@ function resetGameState(d: RoomData) {
   d.endedAt = undefined;
   d.endingPhase = undefined;
   d.status = 'lobby';
+  d.pause = undefined;
 }
 
 function coerce(type: Variable['type'], value: VarValue): VarValue {
@@ -416,11 +469,23 @@ export class Room {
   character(charId?: string | null) {
     return charId ? this.sc.characters.find((c) => c.id === charId) : undefined;
   }
+  /** 変化の条件はキャラ本人の持ち物・変数で判定する。台本の参照には元の名前を使う。 */
+  appearance(charId?: string | null) {
+    const c = this.character(charId);
+    if (!c) return;
+    const variant = c.variants?.find((v) => this.evalCond(v.condition, { actorChar: c.id, actorMember: this.memberOfChar(c.id)?.id }));
+    if (!variant) return c;
+    return {
+      ...c, name: variant.name || c.name, portrait: variant.image || c.portrait, face: variant.face || c.face,
+      tokenImage: variant.tokenImage || c.tokenImage, readingImage: variant.readingImage || c.readingImage,
+      speakingImage: variant.image ? undefined : c.speakingImage, idleImage: variant.image ? undefined : c.idleImage,
+    };
+  }
   charName(charId?: string | null) {
-    return this.character(charId)?.name ?? '？？？';
+    return this.appearance(charId)?.name ?? '？？？';
   }
   displayName(m: Member) {
-    const ch = this.character(m.charId);
+    const ch = this.appearance(m.charId);
     return ch ? ch.name : m.name;
   }
   isOnline(memberId: string) {
@@ -452,15 +517,18 @@ export class Room {
   viewerOf(m: Member): Viewer {
     return { memberId: m.id, role: m.role, charId: m.charId };
   }
-  program(ph: Phase): ScriptProgram {
-    let p = this.programs.get(ph.id);
+  program(ph: Phase, groupId = this.d.script?.groupId): ScriptProgram {
+    const key = JSON.stringify([ph.id, groupId]);
+    let p = this.programs.get(key);
     if (!p) {
-      p = compileScript(ph.body ?? '', this.sc, ph);
-      this.programs.set(ph.id, p);
+      const group = groupId && ph.readingGroups?.find((g) => g.id === groupId);
+      p = compileScript((group ? group.body : ph.body) ?? '', this.sc, ph);
+      this.programs.set(key, p);
     }
     return p;
   }
   effAdvance(ph: Phase): AdvanceMode {
+    if (ph.progressFlow?.gmOnly && this.d.mode === 'gm') return 'gm';
     if (this.d.mode === 'gmless' && ph.advance === 'gm') return 'ready';
     return ph.advance;
   }
@@ -537,14 +605,16 @@ export class Room {
   }
 
   /** 投票フェーズの順位（1 = 1位）の選択肢の名前 */
-  private voteRankLabel(phaseRef: string, rank: number): string {
-    const ph = findRef(this.sc.phases, phaseRef);
-    const v = ph ? this.d.votes[ph.id] : undefined;
-    if (!ph || !v) return '―';
-    const opts = this.voteOptions(ph);
-    if (rank === 1 && v.result) return opts.find((o) => o.id === v.result)?.label ?? '―';
-    const counts = opts.map((o) => ({ o, n: Object.values(v.ballots).filter((b) => b === o.id).length })).sort((a, b) => b.n - a.n);
-    return counts[rank - 1]?.o.label ?? '―';
+  private voteRankLabel(phaseRef: string, rank: number, viewer: TextViewer): string {
+    const ref = findVote(this.sc, phaseRef);
+    const state = ref && (this.d.votes[this.voteKey(ref.id)] ?? this.d.votes[ref.id]);
+    const member = this.member(viewer.memberId) ?? this.memberOfChar(viewer.charId);
+    if (!ref || !state || concealed(this, ref.vote, member)) return '―';
+    if (member?.role !== 'gm' && rank > 1 && ref.vote.resultVisibility === 'winner') return '―';
+    const poll = { ...ref, state };
+    const id = ranked(this, poll, rank);
+    const label = candidates(this, poll).find((o) => o.id === id)?.label ?? '―';
+    return ref.vote.options === 'free' ? displayAnswer(label) : label;
   }
 
   /**
@@ -578,7 +648,7 @@ export class Room {
         if (k === 'input') return '';
         if (k === 'vote') {
           const m = /^(.+?)\s*[:：]\s*(\d+)$/.exec(arg.trim());
-          return m ? this.voteRankLabel(m[1], Number(m[2])) : this.voteRankLabel(arg.trim(), 1);
+          return m ? this.voteRankLabel(m[1], Number(m[2]), v) : this.voteRankLabel(arg.trim(), 1, v);
         }
         const vv = findRef(this.sc.variables, arg.trim());
         return vv ? this.fmtValue(this.getVar(vv.id, v.charId)) : '―';
@@ -737,46 +807,146 @@ export class Room {
     if (!this.canControl(by)) throw new GameError('GMだけが操作できます');
     if (this.d.status === 'lobby') return this.start(by);
     if (this.d.status !== 'playing') throw new GameError('ゲームは終了しています');
+    if (this.d.gate) {
+      this.finishGate();
+      this.settle();
+      return;
+    }
     this.pendingJump = { next: true };
     this.settle();
   }
 
-  private enterPhase(index: number, opts: { line?: number } = {}) {
+  private exitPhase(prev: Phase) {
+    this.closeGame('skip');
+    if (prev.endSeId) this.playSe(prev.endSeId, 'all');
+    if (prev.stopBgmOnExit) this.d.bgm = null;
+    this.runActions(prev.onExit ?? [], {});
+    this.savePool(prev);
+  }
+
+  private enterPhase(index: number, opts: { line?: number; exited?: boolean } = {}) {
     const prev = this.phase();
-    if (prev && this.d.status === 'playing' && this.d.phaseIndex !== index) this.runActions(prev.onExit ?? [], {});
+    this.rememberReading();
+    if (prev && !opts.exited && this.d.status === 'playing') {
+      if (this.d.phaseIndex !== index) this.exitPhase(prev);
+      else this.savePool(prev);
+    }
+    const previousBg = this.d.script?.bg ?? this.d.screenBg ?? prev?.screen?.background ?? null;
     this.pendingJump = null;
+    this.d.gate = undefined;
+    // 時間を使い切った場面、担当PCが未配役の場面は開始・終了の処理も飛ばす。
+    const skipped = new Set<number>();
+    while (this.sc.phases[index]) {
+      const candidate = this.sc.phases[index];
+      const pool = this.pool(candidate);
+      const unassigned = candidate.skipIfUnassigned && !this.memberOfChar(candidate.skipIfUnassigned);
+      if (!unassigned && (!pool || this.poolMs(pool) > 0)) break;
+      if (skipped.has(index)) {
+        this.log('スキップするフェーズが循環しています。進行を終了します。', { gmOnly: true });
+        index = -1;
+        break;
+      }
+      skipped.add(index);
+      index = this.resolveNext(candidate, index);
+    }
     if (index < 0 || index >= this.sc.phases.length) {
       this.end();
       return;
     }
     this.d.phaseIndex = index;
     const ph = this.sc.phases[index];
-    if (!this.d.visited.includes(ph.id)) this.d.visited.push(ph.id);
+    const first = !this.d.visited.includes(ph.id);
+    if (first) this.d.visited.push(ph.id);
     for (const m of this.d.members) m.ready = false;
-    const now = Date.now();
-    this.d.phaseAt = now;
+    this.d.enteredAt = Date.now();
+    this.d.chapter = first && !!ph.chapterTitle;
+    this.d.phaseAt = undefined;
+    this.d.gameRound = undefined;
+    this.d.spotlight = undefined;
     this.d.fired = [];
-    this.d.timer = ph.timer && ph.timer > 0 ? { running: true, endsAt: now + ph.timer * 1000, total: ph.timer * 1000 } : { running: false };
+    this.d.timer = { running: false };
     if (ph.bgm !== undefined) this.d.bgm = ph.bgm;
-    this.d.screenBg = null;
+    this.d.screenBg = ph.inheritPreviousBackground ? previousBg : null;
     this.d.script = null;
-    if (ph.kind === 'vote') this.d.votes[ph.id] = { ballots: {}, closed: false };
-    if (ph.isEnding) this.d.endingPhase = ph.id;
+    this.d.readings = undefined;
+    this.d.readingFocus = undefined;
+    this.d.groupBgm = undefined;
     this.log(`▶ ${ph.name}`);
     this.hooks.discord(this, { type: 'phase', phase: ph });
+    if (ph.seId) this.playSe(ph.seId, 'all');
+    if (this.d.chapter && ph.chapterTitle?.voiceRef) this.playSe(ph.chapterTitle.voiceRef, 'all');
+    if (this.d.chapter && ph.chapterTitle) {
+      const hold = ph.chapterTitle.holdForGm && this.d.mode === 'gm';
+      return this.openGate('chapter', 'gm', opts.line, hold ? undefined : this.d.enteredAt + (ph.chapterTitle.seconds ?? 3) * 1000);
+    }
+    this.beginPhase(ph, opts.line);
+  }
+
+  private openGate(stage: NonNullable<RoomData['gate']>['stage'], by: 'all' | 'gm' | 'auto', line?: number, until?: number) {
+    const gm = by === 'gm' || (by === 'auto' && this.d.mode === 'gm') || !this.activePlayers().length;
+    this.d.gate = { id: randomId(), stage, by: gm ? 'gm' : 'all', confirmed: [], line, until };
+  }
+
+  confirmPhase(m: Member, id: string) {
+    const gate = this.d.gate;
+    if (!gate || id !== gate.id || this.d.status !== 'playing') return;
+    if (gate.by === 'gm') {
+      if (!this.canControl(m)) throw new GameError('進行役の確認を待っています');
+    } else {
+      const players = this.activePlayers();
+      if (!players.includes(m)) throw new GameError('プレイヤーの確認を待っています');
+      if (!gate.confirmed.includes(m.id)) gate.confirmed.push(m.id);
+      if (players.some((p) => !gate.confirmed.includes(p.id))) return this.changed();
+    }
+    this.finishGate();
+    this.settle();
+  }
+
+  private finishGate() {
+    const gate = this.d.gate;
+    const ph = this.phase();
+    if (!gate || !ph) return;
+    this.d.gate = undefined;
+    if (gate.stage === 'end') this.advancePhase(true);
+    else {
+      this.d.chapter = false;
+      this.beginPhase(ph, gate.line, gate.stage);
+    }
+  }
+
+  private beginPhase(ph: Phase, line?: number, after?: 'chapter' | 'start' | 'timer') {
+    if (ph.progressFlow?.startGate && (!after || after === 'chapter')) return this.openGate('start', ph.introCloseBy ?? 'all', line);
+    const now = Date.now();
+    const pool = this.pool(ph);
+    const ms = pool ? this.poolMs(pool) : (ph.timer ?? 0) * 1000;
+    if (ph.timerStartsAfterReady && ms > 0 && after !== 'timer') return this.openGate('timer', ph.timerStartBy ?? 'all', line);
+    this.d.phaseAt = now;
+    if (ph.kind === 'free' && ph.game) {
+      const game = ph.game;
+      const players = this.activePlayers().filter(m => game.mode !== 'single' || (game.character && m.charId === game.character));
+      this.d.gameRound = { id: randomId(), players: players.map(m => m.id), finished: [], closed: false };
+    }
+    this.d.timer = ms > 0 ? { running: true, endsAt: now + ms, total: ms } : { running: false };
+    if (ph.startCutin) this.showCutin(ph.startCutin, ph.name, {}, 'all');
+    if (ph.kind === 'vote') {
+      this.d.voteIndex = 0;
+      const first = phaseVotes(this.sc, ph)[0];
+      if (first) this.d.votes[first.id] = voteState(first.vote);
+    }
+    if (ph.isEnding) this.d.endingPhase = ph.id;
     this.runActions(ph.onEnter ?? [], {});
     if (this.pendingJump) return;
     if (ph.kind === 'explore') this.placeForExplore(ph);
     if (this.pendingJump) return;
-    if (ph.kind === 'script') this.initScript(ph, opts.line);
+    if (ph.kind === 'script') this.initReadings(ph, line);
   }
 
-  private resolveNext(ph: Phase): number {
+  private resolveNext(ph: Phase, index = this.d.phaseIndex): number {
     const n = ph.next;
     const idxOf = (id: string) => this.sc.phases.findIndex((p) => p.id === id);
     switch (n.type) {
       case 'next':
-        return this.d.phaseIndex + 1 < this.sc.phases.length ? this.d.phaseIndex + 1 : -1;
+        return index + 1 < this.sc.phases.length ? index + 1 : -1;
       case 'goto':
         return idxOf(n.phase);
       case 'branch': {
@@ -788,20 +958,33 @@ export class Room {
     }
   }
 
-  private advancePhase() {
+  private advancePhase(confirmed = false) {
     const ph = this.phase();
     if (!ph) return;
-    if (ph.kind === 'vote') this.ensureVoteResult(ph);
-    const target = this.resolveNext(ph);
-    if (target < 0) {
-      this.runActions(ph.onExit ?? [], {});
-      this.end();
-    } else this.enterPhase(target);
+    const closeRemaining = () => {
+      const poll = currentPoll(this);
+      if (poll && poll.state.result === undefined) this.closeVote(poll, true, true);
+    };
+    if (this.d.readings) for (const group of this.d.readings) this.withReading(group, closeRemaining);
+    else closeRemaining();
+    if (!confirmed && ph.progressFlow?.endGate) {
+      const t = this.d.timer;
+      if (t.running && t.endsAt) this.d.timer = { running: false, remaining: Math.max(0, t.endsAt - Date.now()), total: t.total };
+      return this.openGate('end', 'all');
+    }
+    this.exitPhase(ph);
+    const target = this.pendingJump?.phase ? this.sc.phases.findIndex((p) => p.id === this.pendingJump?.phase) : this.resolveNext(ph);
+    if (target < 0) this.end();
+    else this.enterPhase(target, { exited: true });
   }
 
   private end() {
     if (this.d.status === 'ended') return;
+    this.rememberReading();
+    this.d.pause = undefined;
     this.d.status = 'ended';
+    if (this.sc.meta.endRevealAll) this.d.revealAll = true;
+    this.d.gate = undefined;
     this.d.endedAt = Date.now();
     this.d.timer = { running: false };
     this.pendingJump = null;
@@ -810,13 +993,42 @@ export class Room {
     this.hooks.discord(this, { type: 'ended' });
   }
 
+  finishGame(m: Member, id: string, result: string, score?: number) {
+    const round = this.d.gameRound;
+    const game = this.phase()?.game;
+    if (!game || this.d.status !== 'playing' || this.d.gate || !round || round.id !== id || round.closed)
+      throw new GameError('このゲームは終了しています');
+    if (m.role !== 'player' || !round.players.includes(m.id) || round.finished.includes(m.id) ||
+        (game.mode === 'single' && m.charId !== game.character))
+      throw new GameError('このゲームの結果を送信できません');
+    const rule = result === 'skip' ? undefined : game.results.find(r => r.code && r.code === result);
+    if (!rule && result !== 'skip') throw new GameError('未登録の結果です');
+    round.finished.push(m.id);
+    round.closed = game.mode === 'shared' || round.players.every(id => round.finished.includes(id) || !this.member(id));
+    if (rule && game.scoreVar && score != null && Number.isFinite(score) && Math.abs(score) <= 1e9) {
+      const v = this.sc.variables.find(v => v.id===game.scoreVar && v.type==='number');
+      if (v && (!v.perCharacter || m.charId)) this.setVar(v.id,score,m.charId);
+    }
+    this.runActions(rule?.actions ?? game.onSkip, { actorChar:m.charId, actorMember:m.id });
+    this.settle();
+  }
+
+  private closeGame(reason:'timeout'|'skip') {
+    const round = this.d.gameRound;
+    const game = this.phase()?.game;
+    if (!round || round.closed || !game) return;
+    round.closed = true;
+    this.runActions(reason === 'timeout' ? game.onTimeout : game.onSkip, {});
+  }
+
   isComplete(ph: Phase): boolean {
+    if (ph.kind === 'free' && this.d.gameRound) return this.d.gameRound.closed;
     switch (ph.kind) {
       case 'script':
-        return !!this.d.script?.done;
+        return this.d.readings?.every((g) => g.script.done) ?? !!this.d.script?.done;
       case 'vote': {
-        const v = this.d.votes[ph.id];
-        return !!v?.closed && v.result !== undefined;
+        const active = currentPoll(this);
+        return !active || (active.state.closed && active.state.result !== undefined);
       }
       case 'charSelect': {
         const ps = this.players();
@@ -838,10 +1050,31 @@ export class Room {
       return;
     }
     const ph = this.phase();
-    if (!ph || this.d.status !== 'playing' || this.pendingJump) return;
+    if (!ph || this.d.status !== 'playing' || this.pendingJump || this.d.gate) return;
+    // 配役変更は担当者に引き継ぐ。退出・観戦に変わった人の結果は待たない。
+    const round = this.d.gameRound;
+    if (ph.game && round && !round.closed) {
+      if (ph.game.mode === 'single') {
+        const player = this.memberOfChar(ph.game.character);
+        round.players = player ? [player.id] : [];
+      } else {
+        round.players = round.players.filter(id => round.finished.includes(id) || this.member(id)?.role === 'player');
+      }
+      if (!round.players.length) this.closeGame('skip');
+      else if (round.players.every(id => round.finished.includes(id))) round.closed = true;
+      if (this.pendingJump) return;
+    }
+    if (ph.kind === 'vote' && this.d.mode === 'gmless') {
+      // 参加条件に当てはまる人がいない質問は、未決着として次へ。
+      let poll = currentPoll(this);
+      while (poll && !poll.state.closed && !electorate(this, poll).length) {
+        this.closeVote(poll);
+        poll = currentPoll(this);
+      }
+    }
     if (!this.isComplete(ph)) return;
     let adv = this.effAdvance(ph);
-    if (adv === 'auto' && !['script', 'vote', 'charSelect'].includes(ph.kind)) adv = 'ready';
+    if (adv === 'auto' && !this.d.gameRound && !['script', 'vote', 'charSelect'].includes(ph.kind)) adv = 'ready';
     if (adv === 'auto') this.pendingJump = { next: true };
     else if (adv === 'ready' && this.allReady()) this.pendingJump = { next: true };
   }
@@ -871,15 +1104,108 @@ export class Room {
   // -------------------------------------------------------------------
   // 台本（読み合わせ / ADV）
   // -------------------------------------------------------------------
-  private initScript(ph: Phase, startLine?: number) {
-    const s: ScriptState = { phaseId: ph.id, ip: 0, shown: [], pageStart: 0, bg: null, sprites: [], done: false, choice: null };
+  private blankScript(ph: Phase, groupId?: string): ScriptState {
+    return { phaseId: ph.id, groupId, ip: 0, shown: [], pageStart: 0, bg: null, sprites: [], done: false, choice: null };
+  }
+
+  private initReadings(ph: Phase, line?: number) {
+    if (!ph.readingGroups?.length || !this.players().length) return this.initScript(ph, this.blankScript(ph), line);
+    const groups: Reading[] = [];
+    const music: Record<string, string | null> = {};
+    for (const m of this.players()) {
+      const match = ph.readingGroups.find((g) => m.charId && g.characters?.includes(m.charId)) ??
+        ph.readingGroups.find((g) => m.location && g.locations?.includes(m.location));
+      const id = match?.id ?? '';
+      let g = groups.find((r) => r.id === id);
+      if (!g) {
+        g = { id, name: match?.name ?? '共通台本', members: [], script: this.blankScript(ph, id) };
+        groups.push(g);
+      }
+      g.members.push(m.id);
+      if (match?.bgm !== undefined) music[m.id] = match.bgm;
+    }
+    this.d.readings = groups;
+    this.d.groupBgm = music;
+    for (const group of groups) {
+      this.initScript(ph, group.script, line);
+      if (this.pendingJump) break;
+    }
+    this.d.script = null;
+  }
+
+  private rememberReading() {
+    if (!this.sc.meta.endRevealAll) return;
+    const history = (this.d.readingHistory ??= []);
+    for (const s of this.d.readings?.map((g) => g.script) ?? [this.d.script]) {
+      if (!s?.shown.length) continue;
+      // 再訪した会話は最新分を記録し、無限に増やさない。
+      const previous = history.findIndex((h) => h.phase === s.phaseId && h.group === s.groupId);
+      if (previous >= 0) history.splice(previous, 1);
+      history.push({ phase: s.phaseId, group: s.groupId, shown: [...s.shown] });
+    }
+  }
+
+  /** 台本の状態だけを、その人の会話に切り替えて同期的に処理する。 */
+  private withReading<T>(group: Reading | undefined, fn: () => T): T {
+    const groups = this.d.readings;
+    if (!groups) return fn();
+    const previous = this.d.script;
+    this.d.script = group?.script ?? null;
+    try { return fn(); }
+    finally {
+      // フェーズが変わった場合は、新しい台本を維持する。
+      if (this.d.readings === groups) this.d.script = previous;
+    }
+  }
+
+  withReadingFor<T>(m: Member, fn: () => T) {
+    const groups = this.d.readings;
+    const group = m.role === 'gm'
+      ? groups?.find((g) => g.id === this.d.readingFocus?.[m.id]) ?? groups?.[0]
+      : groups?.find((g) => g.members.includes(m.id));
+    return this.withReading(group, fn);
+  }
+
+  focusReading(m: Member, groupId: string) {
+    if (!this.isGm(m) || !this.d.readings?.some((g) => g.id === groupId)) throw new GameError('その会話には切り替えられません');
+    (this.d.readingFocus ??= {})[m.id] = groupId;
+    this.changed();
+  }
+
+  currentReading() {
+    return this.d.readings?.find((g) => g.script === this.d.script);
+  }
+
+  readingPlayers() {
+    const group = this.currentReading();
+    return this.activePlayers().filter((m) => !group || group.members.includes(m.id));
+  }
+
+  private readingTargets(): string[] | 'all' {
+    const group = this.currentReading();
+    if (!group) return 'all';
+    const gms = this.d.members.filter((m) => this.isGm(m) && (this.d.readingFocus?.[m.id] ?? this.d.readings?.[0]?.id) === group.id);
+    return [...group.members, ...gms.map((m) => m.id)];
+  }
+
+  private groupReader(char?: string) {
+    const m = this.memberOfChar(char);
+    const group = this.currentReading();
+    return m && (!group || group.members.includes(m.id)) ? m : undefined;
+  }
+
+  voteKey(id: string, script = this.d.script) {
+    return script?.groupId !== undefined ? JSON.stringify([id, script.phaseId, script.groupId]) : id;
+  }
+
+  private initScript(ph: Phase, s: ScriptState, startLine?: number) {
     this.d.script = s;
     const prog = this.program(ph);
     if (startLine && startLine > 1) {
       let guard = 0;
       while (s.ip < prog.ops.length && guard++ < 100000) {
         const op = prog.ops[s.ip];
-        if ((isDisplayOp(op) || op.k === 'choice') && op.line >= startLine) break;
+        if ((isDisplayOp(op) || op.k === 'choice' || op.k === 'vote') && op.line >= startLine) break;
         this.execOp(op, s, true);
         if (this.pendingJump) return;
       }
@@ -891,6 +1217,7 @@ export class Room {
     const s = this.d.script;
     const ph = this.phase();
     if (!s || !ph || s.done) return;
+    s.cursor = randomId();
     const prog = this.program(ph);
     s.waitUntil = undefined;
     let guard = 0;
@@ -909,6 +1236,24 @@ export class Room {
           s.shown.splice(0, cut);
           s.pageStart = Math.max(0, s.pageStart - cut);
           s.back = [];
+        }
+        return;
+      }
+      if (op.k === 'vote') {
+        s.ip++;
+        const ref = findVote(this.sc, op.id);
+        if (!ref) continue;
+        this.scriptSideEffect = true;
+        s.back = [];
+        s.voteId = ref.id;
+        this.d.votes[this.voteKey(ref.id)] = voteState(ref.vote);
+        if (this.d.mode === 'gmless') {
+          const poll = currentPoll(this);
+          if (poll && !electorate(this, poll).length) {
+            this.closeVote(poll, false, true);
+            s.voteId = undefined;
+            continue;
+          }
         }
         return;
       }
@@ -931,7 +1276,7 @@ export class Room {
 
   /** セリフを言ったキャラの立ち絵（自動で出す設定・表情） */
   private speakerSprite(s: ScriptState, charId: string, expr?: string) {
-    const ch = this.character(charId);
+    const ch = this.appearance(charId);
     if (!ch) return;
     const exprAsset = expr ? ch.sprites?.find((x) => normalizeName(x.name) === normalizeName(expr))?.asset : undefined;
     const cur = s.sprites.find((x) => x.char === charId);
@@ -942,7 +1287,7 @@ export class Room {
       return;
     }
     if (!this.sc.look.autoSprite) return;
-    if (!ch.portrait && !exprAsset && !ch.sprites?.length) return;
+    if (!ch.portrait && !ch.speakingImage && !ch.idleImage && !exprAsset && !ch.sprites?.length) return;
     this.addAutoSprite(s, { char: charId, asset: exprAsset, pos: 'auto', last: now });
   }
 
@@ -965,7 +1310,7 @@ export class Room {
     for (let i = s.ip; i < ops.length && i < s.ip + 50; i++) {
       const op = ops[i];
       if (isDisplayOp(op)) return op;
-      if (op.k === 'choice' || op.k === 'jmp' || op.k === 'jmpIfNot') return undefined;
+      if (op.k === 'choice' || op.k === 'vote' || op.k === 'jmp' || op.k === 'jmpIfNot') return undefined;
     }
     return undefined;
   }
@@ -980,6 +1325,7 @@ export class Room {
       case 'heading':
       case 'stop':
       case 'choice':
+      case 'vote':
         s.ip++;
         return;
       case 'page':
@@ -992,17 +1338,21 @@ export class Room {
         return;
       case 'bgm':
         this.d.bgm = op.asset;
+        this.d.groupBgm = undefined;
         s.ip++;
         return;
       case 'se':
         if (!silent) {
           const url = this.mediaUrl(op.asset);
-          if (url) this.hooks.fx(this, 'all', { kind: 'se', url, key: op.asset, wait: op.wait, voice: op.voice, step: s.shown.length + 1 });
+          if (url) this.hooks.fx(this, this.readingTargets(), {
+            kind: 'se', url, key: op.asset, wait: op.wait, voice: op.voice,
+            step: Math.min(600, s.shown.length + 1), cursor: s.cursor, settings: this.audioSettings(op.asset),
+          });
         }
         s.ip++;
         return;
       case 'sestop':
-        if (!silent) this.hooks.fx(this, 'all', { kind: 'sestop', key: op.asset });
+        if (!silent) this.hooks.fx(this, this.readingTargets(), { kind: 'sestop', key: op.asset });
         s.ip++;
         return;
       case 'show':
@@ -1074,7 +1424,7 @@ export class Room {
         s.ip++;
         if (silent) return;
         const next = this.nextLineOp(s);
-        const speaker = next?.k === 'say' ? { name: next.name, text: next.text.replace(/^[「『]|[」』]$/g, '') } : undefined;
+        const speaker = next?.k === 'say' ? { name: this.appearance(next.char)?.name ?? next.name, text: next.text.replace(/^[「『]|[」』]$/g, '') } : undefined;
         this.showCutin(op.name, op.text, {}, 'all', speaker);
         return;
       }
@@ -1109,12 +1459,12 @@ export class Room {
   currentReader(): { kind: 'char' | 'narrator'; charId?: string; memberId?: string; name: string; anyone?: boolean; gm?: boolean } | undefined {
     const s = this.d.script;
     const ph = this.phase();
-    if (!s || !ph || s.done || s.choice) return undefined;
+    if (!s || !ph || s.done || s.choice || s.voteId) return undefined;
     const op = this.currentLineOp();
     if (!op) return undefined;
     // <進行担当:…>：決めたキャラのPLが全部の行を進める（その人がいる時）
     const ctrl = s.ctrlLine ?? s.ctrl;
-    const ctrlMem = ctrl ? this.memberOfChar(ctrl) : undefined;
+    const ctrlMem = ctrl ? this.groupReader(ctrl) : undefined;
     if (ctrl && ctrlMem) {
       const speaking = op.k === 'say' && op.char === ctrl;
       return { kind: speaking ? 'char' : 'narrator', charId: op.k === 'say' ? op.char : undefined, memberId: ctrlMem.id, name: op.k === 'say' ? op.name : 'ナレーション' };
@@ -1122,22 +1472,26 @@ export class Room {
     const ch = op.k === 'say' ? this.character(op.char) : undefined;
     if (op.k === 'say' && op.char && ch?.playable) {
       // キャラのセリフは、そのキャラのPLが進める
-      const mem = this.memberOfChar(op.char);
+      const mem = this.groupReader(op.char);
       return { kind: 'char', charId: op.char, memberId: mem?.id, name: op.name };
     }
     // 地の文・NPCのセリフは、作者が決めた人
     const base = { kind: 'narrator' as const, charId: op.k === 'say' ? op.char : undefined, name: op.k === 'say' ? op.name : 'ナレーション' };
     // NPCごとに読むPLが決まっていれば、その人（GMがいる部屋ではGM）
-    if (ch && !ch.playable && ch.reader && this.d.mode === 'gmless' && !s.reader) {
-      const mem = this.memberOfChar(ch.reader);
+    if (ch && !ch.playable && ch.reader && (this.d.mode === 'gmless' || ch.gmPriority === false) && !s.reader) {
+      const mem = this.groupReader(ch.reader);
       if (mem) return { ...base, memberId: mem.id };
     }
     const n = this.narratorOf(ph);
-    if (n.mode === 'char') return { ...base, memberId: this.memberOfChar(n.charId)?.id };
+    if (n.mode === 'char') {
+      const mem = this.groupReader(n.charId);
+      return { ...base, memberId: mem?.id, anyone: !mem };
+    }
     return n.mode === 'anyone' ? { ...base, anyone: true } : { ...base, gm: true };
   }
 
   canAdvanceLine(m: Member): boolean {
+    if (this.d.script?.voteId) return false;
     const ph = this.phase();
     if (!ph || m.role === 'spectator') return false;
     if (m.role === 'gm') return true; // GMはいつでも進められる（GMレスに進行役はいない）
@@ -1148,14 +1502,16 @@ export class Room {
     return false;
   }
 
-  advance(m: Member, step?: number) {
+  advance(m: Member, step?: number, cursor?: string) {
     const ph = this.phase();
     if (!ph || this.d.status !== 'playing') throw new GameError('今は進められません');
     const s = this.d.script;
+    // 遅れて届いたボイス終了通知で別の会話や次のフェーズを飛ばさない。
+    if (cursor != null && s?.cursor !== cursor) return;
+    if (step != null && (!s || s.done || step !== s.shown.length)) return;
     if (ph.kind === 'script' && s && !s.done) {
-      // 同時に押された時は、先に届いた1回だけ進める
-      if (step != null && step !== s.shown.length) return;
       if (s.choice) throw new GameError('選択肢を選んでください');
+      if (s.voteId) throw new GameError('投票の終了を待ってください');
       if (!this.canAdvanceLine(m)) throw new GameError('今はあなたの番ではありません');
       if (s.waitUntil && Date.now() < s.waitUntil - 300 && m.role !== 'gm') throw new GameError('少し待ってから進めてください');
       const snap = { by: m.id, ip: s.ip, shownLen: s.shown.length, bgm: this.d.bgm, look: snapshotLook(s) };
@@ -1186,6 +1542,7 @@ export class Room {
     if (!this.canGoBack(m)) throw new GameError('戻せるのは、最後に「次へ」を押した人だけです');
     s.back!.pop();
     s.ip = last.ip;
+    s.cursor = randomId();
     s.shown = s.shown.slice(0, last.shownLen);
     // 以前の形で保存された「戻る」にも対応する
     const legacy = last as unknown as Partial<ScriptLook>;
@@ -1213,7 +1570,7 @@ export class Room {
       case 'gm':
         return this.d.mode === 'gmless' && m.role === 'player';
       case 'char': {
-        const mem = this.memberOfChar(op.who.char);
+        const mem = this.groupReader(op.who.char);
         return mem ? mem.id === m.id : m.role === 'player';
       }
       default:
@@ -1229,7 +1586,7 @@ export class Room {
     if (!this.canChoose(m)) throw new GameError('この選択肢を選ぶのはあなたではありません');
     if (op.who.mode === 'vote' && m.role === 'player') {
       s.choice.votes[this.voterKey(m)] = index;
-      const voters = this.activePlayers();
+      const voters = this.readingPlayers();
       if (voters.length && voters.every((p) => s.choice!.votes[this.voterKey(p)] !== undefined)) {
         const counts = op.options.map((_, i) => Object.values(s.choice!.votes).filter((v) => v === i).length);
         const max = Math.max(...counts);
@@ -1250,8 +1607,8 @@ export class Room {
     s.choice = null;
     s.back = [];
     const who = by ? `${this.displayName(by)}が` : 'みんなで';
-    this.log(`${who}「${opt.label}」を選びました${note}`);
-    this.system(`${who}「${opt.label}」を選びました${note}`);
+    this.log(`${who}「${opt.label}」を選びました${note}`, { to: this.currentReading()?.members });
+    if (!this.currentReading()) this.system(`${who}「${opt.label}」を選びました${note}`);
     this.runActions(opt.actions, { actorChar: by?.charId, actorMember: by?.id });
     if (this.pendingJump) return;
     if (opt.jump !== undefined) s.ip = opt.jump;
@@ -1347,81 +1704,96 @@ export class Room {
   // -------------------------------------------------------------------
   // 投票
   // -------------------------------------------------------------------
-  voteOptions(ph: Phase): { id: string; label: string; charId?: string }[] {
-    if (!ph.vote) return [];
-    if (ph.vote.options === 'characters')
-      return this.sc.characters.filter((c) => c.playable).map((c) => ({ id: c.id, label: c.name, charId: c.id }));
-    return ph.vote.options.map((o) => ({ id: o.id, label: o.label }));
-  }
-
-  castVote(m: Member, option: string) {
-    const ph = this.phase();
-    if (!ph || ph.kind !== 'vote' || !ph.vote || this.d.status !== 'playing') throw new GameError('今は投票できません');
-    const v = (this.d.votes[ph.id] ??= { ballots: {}, closed: false });
-    if (v.closed) throw new GameError('投票は締め切られました');
-    if (m.role !== 'player') throw new GameError('投票できるのはプレイヤーだけです');
-    if (this.hasPlayableChars() && !m.charId) throw new GameError('キャラクターが決まっていないため投票できません');
-    if (!this.voteOptions(ph).some((o) => o.id === option)) throw new GameError('その選択肢はありません');
-    v.ballots[this.voterKey(m)] = option;
-    const voters = this.activePlayers();
-    if (voters.length && voters.every((p) => v.ballots[this.voterKey(p)])) this.closeVote(ph);
+  castVote(m: Member, option: string | string[], input: { id?: string; round?: number; draft?: boolean } = {}) {
+    const poll = currentPoll(this);
+    if (!poll || this.d.status !== 'playing') throw new GameError('今は投票できません');
+    const { state, vote } = poll;
+    if ((input.id && input.id !== poll.id) || (input.round != null && input.round !== (state.round ?? 0)))
+      throw new GameError('別の投票に切り替わりました');
+    if (state.closed || (state.deadline && state.deadline <= Date.now())) throw new GameError('投票は締め切られました');
+    const key = this.voterKey(m);
+    const ids = choices(option).map((id) => vote.options === 'free' ? id.trim() : id);
+    const error = ballotError(this, poll, m, ids, input.draft);
+    if (error) throw new GameError(error);
+    if (input.draft) {
+      (state.drafts ??= {})[key] = ids;
+      this.changed();
+      return;
+    }
+    if (state.drafts) delete state.drafts[key];
+    state.ballots[key] = ids;
+    const voters = electorate(this, poll);
+    if ((vote.autoAdvance !== false || this.d.mode === 'gmless') && voters.length && voters.every((p) => Object.hasOwn(state.ballots, this.voterKey(p))))
+      this.closeVote(poll);
     this.settle();
   }
 
-  private closeVote(ph: Phase) {
-    const v = (this.d.votes[ph.id] ??= { ballots: {}, closed: false });
-    v.closed = true;
-    v.tie = undefined;
-    const opts = this.voteOptions(ph);
-    const counts = opts.map((o) => Object.values(v.ballots).filter((b) => b === o.id).length);
-    const max = Math.max(0, ...counts);
-    const top = opts.filter((_, i) => counts[i] === max && max > 0).map((o) => o.id);
-    if (top.length === 1) v.result = top[0];
-    else if (top.length === 0) v.result = null;
-    else {
-      const tie = ph.vote?.tie ?? 'gm';
-      if (tie === 'random' || (tie === 'gm' && this.d.mode === 'gmless')) v.result = top[Math.floor(Math.random() * top.length)];
-      else if (tie === 'none') v.result = null;
-      else {
-        v.result = undefined;
-        v.tie = top;
+  private closeVote(poll: Poll, timeout = false, force = false) {
+    const { state } = poll;
+    if (state.closed && (!force || state.result !== undefined)) return;
+    if (timeout) commitDrafts(this, poll);
+    if (state.tie) {
+      state.result = state.tie[Math.floor(Math.random() * state.tie.length)];
+      state.tie = undefined;
+    } else {
+      const next = decide(this, poll, force);
+      if (next !== state) {
+        this.d.votes[this.voteKey(poll.id)] = next;
+        return;
       }
     }
-    const label = v.result ? opts.find((o) => o.id === v.result)?.label : v.result === null ? '決まりませんでした' : '同票（GMが決めます）';
-    this.log(`投票結果：${label}`);
-    this.system(`投票結果：${label}`);
-    this.hooks.discord(this, { type: 'message', text: `🗳️ 投票結果：**${label}**` });
+    if (state.result !== undefined) this.finishVote(poll, force);
   }
 
-  private ensureVoteResult(ph: Phase) {
-    const v = this.d.votes[ph.id];
-    if (!v || !v.closed) this.closeVote(ph);
-    const v2 = this.d.votes[ph.id];
-    if (v2.result === undefined) {
-      const top = v2.tie ?? [];
-      v2.result = top.length ? top[Math.floor(Math.random() * top.length)] : null;
-      v2.tie = undefined;
+  private finishVote(poll: Poll, force = false) {
+    const { vote, state } = poll;
+    applyRules(this, poll);
+    const label = candidates(this, poll).find((o) => o.id === state.result)?.label ?? '決まりませんでした';
+    const restricted = concealed(this, vote);
+    const message = `投票結果：${label}`;
+    const reading = this.currentReading();
+    this.log(message, { gmOnly: restricted, to: restricted ? undefined : reading?.members });
+    if (!restricted) {
+      if (!reading) this.system(message);
+      if (!reading && vote.options !== 'free') this.hooks.discord(this, { type: 'message', text: `🗳️ 投票結果：**${label}**` });
+      if (vote.resultCutin) this.showCutin(vote.resultCutin, vote.options === 'free' ? displayAnswer(label) : label, {}, 'all');
+    }
+    if (force) return;
+    const s = this.d.script;
+    const ph = this.phase();
+    const index = (this.d.voteIndex ?? 0) + 1;
+    const next = ph?.kind === 'vote' && phaseVotes(this.sc, ph)[index];
+    if (!vote.resultCutin && !restricted && (s?.voteId || next || ph?.advance === 'auto')) this.toast(this.readingTargets(), message);
+    if (s?.voteId) {
+      s.voteId = undefined;
+      s.back = [];
+      this.stepScript();
+    } else if (next) {
+      this.d.voteIndex = index;
+      this.d.votes[next.id] = voteState(next.vote);
     }
   }
 
   gmVote(by: Member, op: 'close' | 'reopen' | 'decide', option?: string) {
-    if (!this.canControl(by)) throw new GameError('GMだけが操作できます');
-    const ph = this.phase();
-    if (!ph || ph.kind !== 'vote') throw new GameError('投票フェーズではありません');
-    const v = (this.d.votes[ph.id] ??= { ballots: {}, closed: false });
-    if (op === 'close') this.closeVote(ph);
+    if (!this.isGm(by)) throw new GameError('GMだけが操作できます');
+    const poll = currentPoll(this);
+    if (!poll || this.d.status !== 'playing') throw new GameError('投票中ではありません');
+    const { state, vote } = poll;
+    if (op === 'close') this.closeVote(poll);
     else if (op === 'reopen') {
-      v.closed = false;
-      v.result = undefined;
-      v.tie = undefined;
+      undoRules(this, state);
+      this.d.votes[this.voteKey(poll.id)] = voteState(vote);
+      for (const p of this.players()) p.ready = false;
     } else {
-      const o = this.voteOptions(ph).find((x) => x.id === option);
-      if (!o) throw new GameError('その選択肢はありません');
-      v.closed = true;
-      v.result = o.id;
-      v.tie = undefined;
-      this.log(`投票結果（決定）：${o.label}`);
-      this.system(`投票結果：${o.label}`);
+      if (!option || !candidates(this, poll).some((o) => o.id === option) || (state.tie && !state.tie.includes(option)))
+        throw new GameError('その候補は選べません');
+      undoRules(this, state);
+      state.closed = true;
+      state.deadline = undefined;
+      state.drafts = undefined;
+      state.result = option;
+      state.tie = undefined;
+      this.finishVote(poll);
     }
     this.settle();
   }
@@ -1447,16 +1819,28 @@ export class Room {
   movableLocations(m: Member): Location[] {
     const all = this.allowedLocations();
     if (m.role === 'gm') return all;
-    return all.filter((l) => !l.hidden && this.evalCond(l.showIf, { actorChar: m.charId, actorMember: m.id }));
+    return all.filter((l) => !l.hidden && this.permittedLocation(m, l));
+  }
+
+  private permittedLocation(m: Member, loc: Location) {
+    if (m.role === 'gm') return true;
+    if (loc.allowedCharacterIds?.length && (!m.charId || !loc.allowedCharacterIds.includes(m.charId))) return false;
+    return this.evalCond(loc.showIf, { actorChar: m.charId, actorMember: m.id });
+  }
+
+  locationFull(m: Member, loc: Location) {
+    return !!loc.capacity && m.role === 'player' && m.location !== loc.id
+      && this.players().filter((p) => p.location === loc.id).length >= loc.capacity;
   }
 
   /** その人が今いる場所（まだ決まっていなければフェーズの最初の場所） */
   locationOf(m: Member | undefined): Location | undefined {
     const locs = this.locations();
     const cur = m?.location ? locs.find((l) => l.id === m.location) : undefined;
-    if (cur) return cur;
+    if (cur) return m?.role === 'player' && cur.allowedCharacterIds?.length && !cur.allowedCharacterIds.includes(m.charId ?? '') ? undefined : cur;
     const ph = this.phase();
     if (ph?.kind !== 'explore') return undefined;
+    if (m?.role === 'player') return undefined;
     return (ph.explore?.start && locs.find((l) => l.id === ph.explore!.start)) || this.allowedLocations(ph)[0];
   }
 
@@ -1468,7 +1852,33 @@ export class Room {
       const loc = this.locationOf(this.member(v.memberId));
       return loc ? { key: `loc:${loc.id}`, screen: loc.screen, location: loc } : undefined;
     }
-    return ph.screen ? { key: ph.id, screen: ph.screen } : undefined;
+    const { key, screen } = phaseScreen(this.sc,ph);
+    return screen ? { key, screen } : undefined;
+  }
+
+  canMoveCard(m: Member, screen: Screen, el: ScreenElement) {
+    if (this.d.status !== 'playing' || this.d.pause || this.d.gate || !screen.moveCards || !movableElement(el)) return false;
+    if (m.role !== 'gm' && (m.role !== 'player' || !m.charId)) return false;
+    if (!this.member(m.id)) return false;
+    const v = this.viewerOf(m);
+    return this.elementVisible(el, v) && this.elementEnabled(el, v);
+  }
+
+  cardPosition(screen: string, el: ScreenElement) {
+    return this.d.cardPositions?.[JSON.stringify([screen, el.id])] ?? el;
+  }
+
+  moveCard(m: Member, screen: string, id: string, x: number, y: number) {
+    const sf = this.screenFor(this.viewerOf(m));
+    const el = sf?.screen.elements.find(e => e.id === id);
+    if (!sf || sf.key !== screen || !el || !this.canMoveCard(m, sf.screen, el))
+      throw new GameError('この要素は動かせません');
+    if (![x,y].every(n => Number.isFinite(n) && n >= 0 && n <= 100)) throw new GameError('位置が不正です');
+    const point = boardPoint(el, x, y, sf.screen.gridSize);
+    const before = this.cardPosition(screen, el);
+    if (point.x === before.x && point.y === before.y) return;
+    (this.d.cardPositions ??= {})[JSON.stringify([screen, id])] = point;
+    this.changed();
   }
 
   moveMembers(targets: Member[], locId: string) {
@@ -1478,6 +1888,10 @@ export class Room {
     const from = new Map<string, string | undefined>();
     for (const m of targets) {
       if (m.location === locId) continue;
+      if (!this.permittedLocation(m, loc) || this.locationFull(m, loc)) {
+        this.toast([m.id], 'この場所には入れません', 'error');
+        continue;
+      }
       from.set(m.id, m.location);
       m.location = locId;
       moved.push(m);
@@ -1495,25 +1909,50 @@ export class Room {
 
   private placeForExplore(ph: Phase) {
     const allowed = this.allowedLocations(ph);
-    const start = ph.explore?.start ? this.locations().find((l) => l.id === ph.explore!.start) : undefined;
-    const first = start ?? allowed[0];
-    if (!first) return;
-    // 場所に入るのはプレイヤーだけ（GM・観戦者は自由に見て回る）
-    const players = this.d.members.filter((m) => m.role === 'player');
-    const targets = start ? players : players.filter((m) => !m.location || !allowed.some((l) => l.id === m.location));
-    this.moveMembers(targets, first.id);
+    const start = allowed.find((l) => l.id === ph.explore?.start);
+    const players = this.players();
+    // 個別の初期位置を優先。全員の行き先を先に決めて、入れ替わりで一時的に満室扱いになるのを防ぐ。
+    const slots = new Map<string, number>();
+    const moved: { memberId: string; location: string; from?: string }[] = [];
+    const assigned = players.map((m) => ({
+      m, first: allowed.find((l) => m.charId && l.initialCharacterIds?.includes(m.charId)),
+    })).sort((a, b) => Number(!!b.first) - Number(!!a.first));
+    for (const { m, first } of assigned) {
+      const preferred = start ?? allowed.find((l) => l.id === m.location);
+      const dest = [first, preferred, ...allowed.filter((l) => !l.hidden)].find((l) =>
+        l && this.permittedLocation(m, l) && (slots.get(l.id) ?? 0) < (l.capacity ?? Infinity));
+      if (!dest) {
+        m.location = undefined;
+        this.toast([m.id], '入れる場所がありません。空くまでお待ちください。', 'error');
+        continue;
+      }
+      slots.set(dest.id, (slots.get(dest.id) ?? 0) + 1);
+      if (m.location === dest.id) continue;
+      moved.push({ memberId: m.id, location: dest.id, from: m.location });
+      m.location = dest.id;
+    }
+    if (moved.length) this.hooks.discord(this, { type: 'moved', moves: moved });
+    for (const mv of moved) {
+      const m = this.member(mv.memberId)!;
+      if (m.location !== mv.location) continue;
+      this.runActions(allowed.find((l) => l.id === m.location)?.onEnter, { actorChar: m.charId, actorMember: m.id });
+      if (this.pendingJump) break;
+    }
   }
 
   /** プレイヤーが移動メニューから移動する */
   move(m: Member, locId: string) {
     const ph = this.phase();
     if (!ph || ph.kind !== 'explore' || this.d.status !== 'playing') throw new GameError('今は移動できません');
-    if (!this.movableLocations(m).some((l) => l.id === locId)) throw new GameError('そこへは移動できません');
+    const loc = this.movableLocations(m).find((l) => l.id === locId);
+    if (!loc) throw new GameError('そこへは移動できません');
+    if (this.locationFull(m, loc)) throw new GameError('今は満員です');
     this.moveMembers([m], locId);
     this.settle();
   }
 
-  elementVisible(el: ScreenElement, v: Viewer, strict = false): boolean {
+  elementVisible(el: ScreenElement, v: Viewer, strict = false, screenKey?: string): boolean {
+    if (el.type === 'item' && el.item && this.sc.items.find((it) => it.id === el.item)?.takeOut && this.d.items[el.item]?.acquired?.length) return false;
     if (v.role === 'gm' && !strict) return true;
     if (el.visibleTo?.length) {
       if (v.role === 'gm') {
@@ -1524,8 +1963,8 @@ export class Room {
     }
     if (el.showIf && !this.evalCond(el.showIf, { actorChar: v.charId, actorMember: v.memberId })) return false;
     if (el.hideWhenDone) {
-      const s = this.screenFor(v);
-      if (s && this.elementState(s.key, el, v).done) return false;
+      const key = screenKey ?? this.screenFor(v)?.key;
+      if (key && this.elementState(key, el, v).done) return false;
     }
     return true;
   }
@@ -1540,7 +1979,8 @@ export class Room {
   }
 
   isClickable(el: ScreenElement) {
-    if (el.type === 'system') return false; // システムボタンはブラウザの中で動く
+    if (el.type === 'item' && el.inspect && el.item) return true;
+    if (el.type === 'system' || el.type === 'status') return false; // パネルはブラウザ内で開く
     return el.type === 'input' || el.type === 'button' || el.type === 'panel' || !!el.onClick?.length || !!el.gives?.length;
   }
 
@@ -1555,7 +1995,7 @@ export class Room {
     const sf = hud ? { key: 'hud', screen: this.hudScreen() } : this.screenFor(viewer);
     const el = sf?.screen.elements.find((e) => e.id === elementId && e.type === 'input');
     if (!sf || !el) throw new GameError('解答欄が見つかりません');
-    if (!this.elementVisible(el, viewer) || !this.elementEnabled(el, viewer)) throw new GameError('今は解答できません');
+    if (!this.elementVisible(el, viewer, false, sf.key) || !this.elementEnabled(el, viewer)) throw new GameError('今は解答できません');
     if (this.elementState(sf.key, el, viewer).done) throw new GameError('もう解かれています');
     const now = Date.now();
     const last = this.lastAnswerAt.get(m.id) ?? 0;
@@ -1563,14 +2003,16 @@ export class Room {
     this.lastAnswerAt.set(m.id, now);
     const given = normalizeAnswer(text);
     if (!given) throw new GameError('答えを入力してください');
-    const correct = (el.answers ?? []).some((a) => normalizeAnswer(a) === given);
+    const match = (a: string) => normalizeAnswer(a) === given;
+    const group = el.answerGroups?.find(g => g.answers.some(match));
+    const correct = !!group || (el.answers ?? []).some(match);
     const ctx: Ctx = { actorChar: m.charId, actorMember: m.id };
     const label = el.name || el.label || '謎';
     if (correct) {
       (this.d.clicks[`${sf.key}:${el.id}`] ??= []).push(m.charId ?? m.id);
       this.log(`正解：${this.displayName(m)}が「${label}」に正解しました`);
       this.toast('all', `正解！（${this.displayName(m)}）`, 'success');
-      this.runActions(el.onClick ?? [], ctx);
+      this.runActions(group?.actions ?? el.onClick ?? [], ctx);
     } else {
       this.log(`不正解：${this.displayName(m)}「${String(text).trim().slice(0, 30)}」（${label}）`);
       this.toast([m.id], 'ちがうようだ……', 'error');
@@ -1580,25 +2022,75 @@ export class Room {
     return { correct };
   }
 
-  isItemFree(itemId: string) {
+  ownsItem(itemId: string, charId?: string) {
     const st = this.d.items[itemId];
-    return !!st && st.holder == null && !st.public;
+    return !!charId && !!st && (st.holder === charId || !!st.holders?.includes(charId));
+  }
+
+  isItemFree(itemId: string, charId?: string) {
+    const st = this.d.items[itemId];
+    const item = this.sc.items.find((i) => i.id === itemId);
+    if (!item || !st || st.public) return false;
+    if (item.takeOut || item.exclusive !== false) return !st.holder && !st.acquired?.length;
+    return !this.ownsItem(itemId, charId) && !st.acquired?.includes(charId ?? '');
+  }
+
+  private deck(el: ScreenElement) {
+    return el.inspect && el.type === 'item' && el.item ? [el.item] : el.gives ?? [];
   }
 
   elementState(key: string, el: ScreenElement, v: Viewer): { done: boolean; reason?: string; remaining?: number } {
     const clicks = this.d.clicks[`${key}:${el.id}`] ?? [];
     const who = v.charId ?? v.memberId;
     let remaining: number | undefined;
-    if (el.gives?.length) {
-      remaining = el.gives.filter((id) => this.isItemFree(id)).length;
+    const rules = deckRules(el);
+    const deck = rules ? (this.d.decks?.[`${key}:${el.id}`] ?? []).map(c => c.id) : this.deck(el);
+    if (rules || deck.length) {
+      remaining = deck.filter((id) => this.isItemFree(id, v.charId)).length;
       if (remaining === 0) return { done: true, reason: 'もう何も見つからない', remaining };
     }
+    if (rules?.limit && clicks.filter(c => c === who).length >= rules.limit)
+      return { done: true, reason: 'この山札から引ける枚数に達しました', remaining };
     if (el.once === 'global' && clicks.length) return { done: true, reason: 'すでに調べられています', remaining };
     if (el.once === 'perChar' && clicks.includes(who)) return { done: true, reason: 'すでに調べました', remaining };
     return { done: false, remaining };
   }
 
-  click(m: Member, elementId: string, hud = false) {
+  /** 画面用と実行時で同じ条件を調べる。残高・カード・使用回数は成功するまで変更しない。 */
+  inspectCost(el: ScreenElement, m: Member, selected?: Item) {
+    const id = !selected && this.deck(el).find((key) => this.isItemFree(key, m.charId));
+    const card = selected ?? (id ? this.sc.items.find((it) => it.id === id) : undefined);
+    const costs = new Map<string, number>();
+    if (el.cost && el.cost.amount > 0) costs.set(el.cost.var, el.cost.amount);
+    if (card?.acquireCost) {
+      const { flagId, amount } = card.acquireCost;
+      costs.set(flagId, (costs.get(flagId) ?? 0) + amount);
+    }
+    const reject = (reason: string) => ({ card, costs, reason });
+    if (card) {
+      if (!m.charId) return reject('キャラクターが決まっていないため調べられません');
+      if (!this.evalCond(card.acquireCondition, { actorChar: m.charId, actorMember: m.id }))
+        return reject(this.renderText(card.lockedMessage || '今はまだ調べられません', this.viewerOf(m)));
+      if (!card.takeOut && card.revealMode === 'target' && !this.character(card.targetId)?.playable)
+        return reject('見せる相手が設定されていません');
+    }
+    for (const [key, amount] of costs) {
+      const variable = this.sc.variables.find((x) => x.id === key);
+      if (!variable || variable.type !== 'number' || (card?.acquireCost?.flagId === key && !variable.perCharacter))
+        return reject('調査に使う数値の設定を確認してください');
+      if (variable.perCharacter && !m.charId) return reject('キャラクターが決まっていません');
+      if (!(Number(this.getVar(key, m.charId)) >= amount)) return reject(`${variable.name}が足りません（必要な数は${amount}です）`);
+    }
+    const move = el.onClick?.find((a) => a.do === 'move' && (!a.who || a.who === 'actor'));
+    if (move?.do === 'move') {
+      const loc = this.locations().find((l) => l.id === move.location);
+      if (!loc || !this.permittedLocation(m, loc)) return reject('そこへは移動できません');
+      if (this.locationFull(m, loc)) return reject('今は満員です');
+    }
+    return { card, costs, reason: undefined };
+  }
+
+  click(m: Member, elementId: string, hud = false, confirmId?: string, draw?: { ticket: string; charId: string }) {
     const ph = this.phase();
     if (!ph || this.d.status !== 'playing') throw new GameError('今は操作できません');
     if (m.role === 'spectator') throw new GameError('観戦中は操作できません');
@@ -1608,29 +2100,64 @@ export class Room {
     if (!sf || !el) throw new GameError('ボタンが見つかりません');
     if (el.type === 'input') throw new GameError('答えを入力してください');
     if (!this.isClickable(el)) throw new GameError('これは押せません');
-    if (!this.elementVisible(el, viewer)) throw new GameError('このボタンは使えません');
-    if (!this.elementEnabled(el, viewer)) throw new GameError('今はまだ使えません');
+    if (!this.elementVisible(el, viewer, false, sf.key)) throw new GameError('このボタンは使えません');
+    if (!canDeal(this,el) && !this.elementEnabled(el, viewer)) throw new GameError('今はまだ使えません');
     const st = this.elementState(sf.key, el, viewer);
     if (st.done) throw new GameError(st.reason ?? 'もう調べられません');
-    if (el.gives?.length && !m.charId) throw new GameError('キャラクターが決まっていないため調べられません');
-    if (el.cost && el.cost.amount > 0) {
-      const v = this.sc.variables.find((x) => x.id === el.cost!.var);
-      if (v?.perCharacter && !m.charId) throw new GameError('キャラクターが決まっていません');
-      const cur = Number(this.getVar(el.cost.var, m.charId) ?? 0);
-      if (!(cur >= el.cost.amount)) throw new GameError(`${v?.name ?? 'ポイント'}が足りません`);
-      this.setVar(el.cost.var, cur - el.cost.amount, m.charId);
-    }
+    const rules = deckRules(el);
+    let selected: Item | undefined;
+    if (rules) {
+      const receiver = draw && this.memberOfChar(draw.charId);
+      const option = receiver && drawOptions(this, sf.key, el, m, receiver)?.cards.find(c => c.ticket === draw?.ticket);
+      if (!receiver || !option) throw new GameError('山札か受取人が変わりました。もう一度確認してください');
+      selected = option.card;
+      m = receiver;
+    } else if (draw) throw new GameError('この山札はありません');
+    const { card, costs, reason } = this.inspectCost(el, m, selected);
+    if (reason != null) throw new GameError(reason);
+    if (!rules && (confirmId || card?.confirmMessage) && confirmId !== card?.id) throw new GameError('内容を確認してから調べてください');
+    for (const [key, amount] of costs) this.setVar(key, Number(this.getVar(key, m.charId)) - amount, m.charId);
     (this.d.clicks[`${sf.key}:${el.id}`] ??= []).push(m.charId ?? m.id);
     const ctx: Ctx = { actorChar: m.charId, actorMember: m.id };
-    const label = el.label || el.name || 'ボタン';
-    if (el.gives?.length) {
-      const itemId = el.gives.find((id) => this.isItemFree(id));
-      if (itemId) {
-        this.log(`${this.displayName(m)}が「${label}」を調べました`);
-        this.giveItem(itemId, 'actor', ctx);
+    if (card && m.charId) {
+      this.log(`${this.displayName(m)}が「${el.label || el.name || 'カード'}」を調べました`);
+      if (rules && rules.remove !== false && this.d.decks) {
+        const stack = sf.key + ':' + el.id;
+        this.d.decks[stack] = this.d.decks[stack].filter(c => c.id !== card.id);
       }
+      this.acquireCard(card, m.charId, rules?.reveal === 'public');
     }
     this.runActions(el.onClick ?? [], ctx);
+    this.settle();
+  }
+
+  private acquireCard(card: Item, finder: string, forcePublic = false) {
+    const st = this.d.items[card.id];
+    (st.acquired ??= []).push(finder);
+    const target = !card.takeOut && card.revealMode === 'target' ? card.targetId! : finder;
+    if (card.ownerMode === 'none' && !card.takeOut) {
+      if (!st.shared.includes(target)) st.shared.push(target);
+      st.at = Date.now();
+      const mem = this.memberOfChar(target);
+      if (mem && card.revealMode !== 'public') this.hooks.fx(this, [mem.id], { kind: 'item', itemId: card.id, title: '新しい情報です' });
+    } else {
+      this.giveItem(card.id, target, {});
+    }
+    if (forcePublic || (!card.takeOut && card.revealMode === 'public')) this.giveItem(card.id, 'public', {});
+  }
+
+  cardActions(itemId: string, m: Member) {
+    const st = this.d.items[itemId];
+    const it = this.sc.items.find((i) => i.id === itemId);
+    if (!st || !it || m.role !== 'player' || this.d.status !== 'playing') return [];
+    if (!st.public && (!m.charId || this.phase()?.kind === 'charSelect' || (!this.ownsItem(itemId, m.charId) && !st.shared.includes(m.charId)))) return [];
+    return (it.clueActions ?? []).filter((a) => (!a.publicOnly || st.public) && this.evalCond(a.condition, { actorChar: m.charId, actorMember: m.id }));
+  }
+
+  useCard(m: Member, itemId: string, actionId: string) {
+    const action = this.cardActions(itemId, m).find((a) => a.id === actionId);
+    if (!action) throw new GameError('今はこの操作ができません');
+    this.runActions(action.actions, { actorChar: m.charId, actorMember: m.id });
     this.settle();
   }
 
@@ -1655,8 +2182,13 @@ export class Room {
       return;
     }
     if (!this.character(target)) return;
-    st.holder = target;
-    st.shared = [];
+    if (it.exclusive === false && !it.takeOut) {
+      st.holders = [...new Set([...(st.holders ?? (st.holder ? [st.holder] : [])), target])];
+      st.holder = st.holders[0];
+    } else {
+      st.holder = target;
+      st.shared = [];
+    }
     st.at = Date.now();
     const mem = this.memberOfChar(target);
     this.log(`${this.charName(target)}に「${it.name}」が渡されました`, { to: mem ? [mem.id] : [], gmOnly: !mem });
@@ -1667,8 +2199,18 @@ export class Room {
     const st = this.d.items[itemId];
     const it = this.sc.items.find((i) => i.id === itemId);
     if (!st || !it) throw new GameError('情報・アイテムが見つかりません');
-    if (!m.charId || st.holder !== m.charId) throw new GameError('あなたが持っている物ではありません');
+    if (m.role !== 'player' || this.d.status !== 'playing' || !this.ownsItem(itemId, m.charId)) throw new GameError('あなたが持っている物ではありません');
     return { st, it };
+  }
+
+  spotlight(m: Member, itemId: string) {
+    const d = this.d;
+    if (!this.sc.meta.allowSpotlight || d.status !== 'playing' || d.pause || d.gate || m.role === 'spectator' || !d.items[itemId]?.public)
+      throw new GameError('このカードに注目を集めることはできません');
+    const now = Date.now();
+    if (d.spotlight && d.spotlight.until > now + 12000) throw new GameError('少し待ってからもう一度お試しください');
+    d.spotlight = { item: itemId, by: this.displayName(m), until: now + 15000 };
+    this.changed();
   }
 
   playerReveal(m: Member, itemId: string) {
@@ -1687,8 +2229,14 @@ export class Room {
     if (it.transferable === false) throw new GameError('これは渡せません');
     const ch = this.character(toChar);
     if (!ch || !ch.playable || toChar === m.charId) throw new GameError('渡す相手が正しくありません');
-    st.holder = toChar;
-    st.shared = [];
+    if (st.holders) {
+      if (st.holders.includes(toChar)) throw new GameError('相手はすでに持っています');
+      st.holders = st.holders.map((id) => id === m.charId ? toChar : id);
+      st.holder = st.holders[0];
+    } else {
+      st.holder = toChar;
+      st.shared = [];
+    }
     const mem = this.memberOfChar(toChar);
     this.log(`${this.displayName(m)}が${ch.name}に情報・アイテムを1つ渡しました`);
     if (mem) this.hooks.fx(this, [mem.id], { kind: 'item', itemId, title: `${this.displayName(m)}から「${it.name}」を受け取りました` });
@@ -1697,6 +2245,7 @@ export class Room {
 
   playerShare(m: Member, itemId: string, toChars: string[]) {
     const { st, it } = this.ownItem(m, itemId);
+    if (it.showable === false) throw new GameError('これはほかの人に見せられません');
     const valid = toChars.filter((c) => this.character(c)?.playable && c !== m.charId);
     if (!valid.length) throw new GameError('見せる相手を選んでください');
     st.shared = [...new Set([...st.shared, ...valid])];
@@ -1718,6 +2267,8 @@ export class Room {
       this.giveItem(itemId, to, {});
     } else if (op === 'take') {
       st.holder = null;
+      st.holders = undefined;
+      st.acquired = undefined;
       st.shared = [];
       st.public = false;
       this.log(`「${it.name}」を回収しました`, { gmOnly: true });
@@ -1777,12 +2328,21 @@ export class Room {
         const who = c.char ?? 'any';
         if (who === 'any') return st.holder != null || st.public;
         const target = who === 'actor' ? ctx.actorChar : who;
-        return !!target && st.holder === target;
+        return this.ownsItem(c.item, target);
       }
       case 'vote':
-        return this.d.votes[c.phase]?.result === c.option;
-      case 'ballot':
-        return this.d.votes[c.phase]?.ballots[c.char] === c.option;
+      case 'voteCount':
+      case 'voteOutcome':
+      case 'ballot': {
+        const ref = findVote(this.sc, c.phase);
+        const state = ref && (this.d.votes[this.voteKey(ref.id)] ?? this.d.votes[ref.id]);
+        if (!ref || !state?.closed || state.result === undefined) return false;
+        if (c.op === 'voteOutcome') return c.decided === (state.result !== null);
+        if (c.op === 'ballot') return choices(state.ballots[c.char]).includes(c.option);
+        const poll = { ...ref, state };
+        if (c.op === 'voteCount') return compare(tally(poll).get(c.option) ?? 0, c.cmp, c.value);
+        return ranked(this, poll, c.rank ?? 1) === c.option;
+      }
       case 'mode':
         return this.d.mode === c.mode;
       case 'char':
@@ -1844,6 +2404,8 @@ export class Room {
         const st = this.d.items[a.item];
         if (st) {
           st.holder = null;
+          st.holders = undefined;
+          st.acquired = undefined;
           st.public = false;
           st.shared = [];
         }
@@ -1880,6 +2442,7 @@ export class Room {
         return;
       case 'bgm':
         this.d.bgm = a.asset;
+        this.d.groupBgm = undefined;
         return;
       case 'se':
         this.playSe(a.asset, this.fxTargets(a.to, ctx));
@@ -1895,9 +2458,15 @@ export class Room {
         this.runActions(this.evalCond(a.cond, ctx) ? a.then : (a.else ?? []), ctx);
         return;
       case 'timer':
-        if (a.op === 'stop') this.d.timer = { running: false };
+        if (a.op === 'stop') {
+          this.savePool(this.phase());
+          this.d.timer = { running: false };
+        }
         else if (a.op === 'start' && a.seconds) this.d.timer = { running: true, endsAt: Date.now() + a.seconds * 1000, total: a.seconds * 1000 };
         else if (a.op === 'add' && a.seconds) this.addTime(a.seconds);
+        return;
+      case 'timerPool':
+        this.changePool(a);
         return;
       case 'move': {
         const who = a.who ?? 'actor';
@@ -1938,9 +2507,15 @@ export class Room {
     }
   }
 
+  audioSettings(ref: string) {
+    const a = findAsset(this.sc.assets, ref);
+    if (!a || a.kind !== 'audio') return;
+    return { volume: a.volume, loop: a.loop, fadeIn: a.fadeIn, fadeOut: a.fadeOut };
+  }
+
   playSe(assetRef: string, to: string[] | 'all') {
     const url = this.mediaUrl(assetRef);
-    if (url) this.hooks.fx(this, to, { kind: 'se', url, key: assetRef });
+    if (url) this.hooks.fx(this, to, { kind: 'se', url, key: assetRef, settings: this.audioSettings(assetRef) });
   }
 
   // -------------------------------------------------------------------
@@ -1983,23 +2558,9 @@ export class Room {
   // -------------------------------------------------------------------
   showCutin(ref: string | undefined, text: string | undefined, ctx: Ctx, to: string, speaker?: { name: string; text: string }, image?: string) {
     const tpl = ref ? (this.sc.cutins ?? []).find((t) => t.id === ref || normalizeName(t.name) === normalizeName(ref)) : undefined;
-    const fill = (s: string) =>
-      s
-        .replace(/\{キャラ名\}/g, speaker?.name ?? '')
-        .replace(/\{セリフ\}/g, text ?? speaker?.text ?? '')
-        .replace(/\{文字\}/g, text ?? '')
-        .replace(/\{フェーズ名\}/g, this.phase()?.name ?? '');
-    const body = tpl ? fill(tpl.text ?? '{文字}') : (text ?? ref ?? '');
-    const targets = this.fxTargets(to, ctx);
-    this.hooks.fx(this, targets, {
-      kind: 'cutin',
-      style: tpl?.style ?? 'band',
-      text: this.renderText(body),
-      image: this.mediaUrl(tpl?.image ?? image),
-      color: tpl?.color,
-      fg: tpl?.fg,
-      seconds: tpl?.seconds,
-    });
+    const targets = to === 'all' ? this.readingTargets() : this.fxTargets(to, ctx);
+    const event = makeCutin(tpl, { ref, text, image, speaker, phase:this.phase()?.name }, id => this.mediaUrl(id), value => this.renderText(value));
+    this.hooks.fx(this, targets, event);
     if (tpl?.se) this.playSe(tpl.se, targets);
   }
 
@@ -2018,7 +2579,7 @@ export class Room {
   /** 時間で動く処理を確かめる（tick から呼ぶ） */
   private checkTriggers(now: number) {
     const ph = this.phase();
-    if (!ph?.triggers?.length || this.d.status !== 'playing' || this.pendingJump) return false;
+    if (!ph?.triggers?.length || this.d.status !== 'playing' || this.pendingJump || this.d.gate) return false;
     const fired = this.d.fired ?? [];
     let any = false;
     for (const t of ph.triggers) {
@@ -2041,6 +2602,8 @@ export class Room {
   /** 次にサーバーが時計を見るべき時刻（タイマーの終わり・時間で動く処理） */
   nextDue(): number | null {
     if (this.d.status !== 'playing') return null;
+    if (this.d.pause) return this.expiresAt() ?? null;
+    if (this.d.gate) return this.d.gate.until ?? this.expiresAt() ?? null;
     const t = this.d.timer;
     let next = t.running && t.endsAt ? t.endsAt : Infinity;
     const ph = this.phase();
@@ -2050,6 +2613,10 @@ export class Room {
       if (tr.when === 'elapsed' && this.d.phaseAt) next = Math.min(next, this.d.phaseAt + (tr.seconds ?? 0) * 1000);
       if (tr.when === 'remaining' && t.running && t.endsAt) next = Math.min(next, t.endsAt - (tr.seconds ?? 0) * 1000);
     }
+    for (const { script } of this.d.readings ?? []) {
+      if (script.voteId) next = Math.min(next, this.d.votes[this.voteKey(script.voteId, script)]?.deadline ?? Infinity);
+    }
+    next = Math.min(next, this.expiresAt() ?? Infinity, currentPoll(this)?.state.deadline ?? Infinity);
     return Number.isFinite(next) ? next : null;
   }
 
@@ -2074,6 +2641,114 @@ export class Room {
   // -------------------------------------------------------------------
   // タイマー
   // -------------------------------------------------------------------
+  expiresAt() {
+    return !this.d.test && this.d.startedAt != null ? this.d.startedAt + 30 * 86400_000 : undefined;
+  }
+
+  /** 中断中もゲームの時刻は保存時のまま。再開時に経過時間を除外する。 */
+  shiftClocks(ms: number) {
+    if (this.d.enteredAt != null) this.d.enteredAt += ms;
+    if (this.d.timer.endsAt != null) this.d.timer.endsAt += ms;
+    if (this.d.phaseAt != null) this.d.phaseAt += ms;
+    if (this.d.gate?.until != null) this.d.gate.until += ms;
+    if (this.d.script?.waitUntil != null) this.d.script.waitUntil += ms;
+    for (const group of this.d.readings ?? []) if (group.script.waitUntil != null && group.script !== this.d.script) group.script.waitUntil += ms;
+    for (const vote of Object.values(this.d.votes)) if (vote.deadline != null) vote.deadline += ms;
+  }
+
+  pauseGame(by: Member, kind: PauseKind, resume: boolean) {
+    const d = this.d;
+    const p = d.pause;
+    const now = Date.now();
+    const allowed = this.isGm(by) || (d.mode === 'gmless' && by.role === 'player' && (kind === 'emergency' || by.host));
+    if (!allowed || (kind === 'suspend' && d.test)) throw new GameError('この操作はできません');
+    if (d.status !== 'playing') throw new GameError('ゲーム中だけ操作できます');
+    if (now >= (this.expiresAt() ?? Infinity)) return this.tick(now);
+    if (resume) {
+      if (!p || p.kind !== kind) throw new GameError('停止状態が変わりました');
+      this.shiftClocks(Math.max(0, now - p.at));
+      d.pause = undefined;
+      if (kind === 'emergency') this.hooks.discord(this, { type: 'emergency', at: p.at, restore: p.channels ?? {} });
+    } else {
+      if (p) throw new GameError('すでに停止中です');
+      d.pause = { kind, by: this.displayName(by), at: now };
+      if (kind === 'emergency') this.hooks.discord(this, { type: 'emergency', at: now });
+    }
+    const message = `${this.displayName(by)} が卓を${resume ? '再開' : kind === 'emergency' ? '緊急停止' : '中断'}しました`;
+    this.log(message);
+    this.hooks.discord(this, { type: 'message', text: message });
+    this.notifyMembers();
+    this.changed();
+  }
+
+  testMode(by: Member, mode: RoomMode) {
+    if (!this.d.test || !this.isGm(by)) throw new GameError('テストプレイ限定の操作です');
+    this.d.mode = mode;
+    this.changed();
+  }
+
+  gmAudio(by: Member, op: 'bgm' | 'se', asset: string | null) {
+    if (!this.isGm(by)) throw new GameError('GMだけが操作できます');
+    if (asset !== null && !this.sc.assets.some((a) => a.id === asset && a.kind === 'audio')) throw new GameError('音声が見つかりません');
+    if (op === 'bgm') this.runAction({ do: 'bgm', asset }, {});
+    else if (asset) this.playSe(asset, 'all');
+    else this.hooks.fx(this, 'all', { kind: 'sestop', key: null });
+    this.changed();
+  }
+
+  pool(ph = this.phase()) {
+    return ph?.timerPoolId ? this.sc.timerPools?.find((p) => p.id === ph.timerPoolId) : undefined;
+  }
+
+  private poolMs(pool: TimerPool) {
+    const saved = this.d.poolRemaining?.[pool.id];
+    return typeof saved === 'number' ? saved : pool.initialSeconds * 1000;
+  }
+
+  private savePool(ph: Phase | undefined) {
+    const pool = this.pool(ph);
+    if (!pool) return;
+    const t = this.d.timer;
+    const ms = t.running && t.endsAt ? t.endsAt - (this.d.pause?.at ?? Date.now()) : t.remaining;
+    if (ms != null) (this.d.poolRemaining ??= {})[pool.id] = Math.max(0, ms);
+  }
+
+  private changePool(a: Extract<Action, { do: 'timerPool' }>) {
+    const pool = this.sc.timerPools?.find((p) => p.id === a.pool);
+    if (!pool) return;
+    const active = pool === this.pool() && this.d.phaseAt != null;
+    if (active) this.savePool(this.phase());
+    const old = this.poolMs(pool);
+    const ms = Math.min(604800000, Math.max(0, (a.op === 'set' ? 0 : old) + a.seconds * 1000));
+    (this.d.poolRemaining ??= {})[pool.id] = ms;
+    if (active) {
+      this.d.timer = ms && (this.d.timer.running || !old)
+        ? { running: true, endsAt: Date.now() + ms, total: ms }
+        : { running: false, remaining: ms, total: ms };
+    }
+    if (old > 0 && !ms) this.expirePool(pool, active);
+  }
+
+  private expiringPools = new Set<string>();
+
+  private expirePool(pool: TimerPool, active: boolean) {
+    if (this.expiringPools.has(pool.id)) return;
+    this.expiringPools.add(pool.id);
+    (this.d.poolRemaining ??= {})[pool.id] = 0;
+    if (pool.expirySe) this.playSe(pool.expirySe, 'all');
+    this.runActions(pool.expiryEffects, {});
+    this.expiringPools.delete(pool.id);
+    if (active && !this.pendingJump && !this.poolMs(pool)) this.timeoutAdvance();
+  }
+
+  private timeoutAdvance() {
+    const ph = this.phase();
+    this.closeGame('timeout');
+    if (this.pendingJump) return;
+    if (!ph || (ph.progressFlow?.gmOnly && this.d.mode === 'gm')) return;
+    if (this.effAdvance(ph) === 'timer' || ph.autoAdvanceOnTimeout) this.pendingJump = { next: true };
+  }
+
   private addTime(seconds: number) {
     const t = this.d.timer;
     if (t.running && t.endsAt) t.endsAt += seconds * 1000;
@@ -2100,7 +2775,7 @@ export class Room {
         break;
       case 'reset': {
         const ph = this.phase();
-        const s = seconds ?? ph?.timer ?? 0;
+        const s = seconds ?? this.pool(ph)?.initialSeconds ?? ph?.timer ?? 0;
         this.d.timer = s > 0 ? { running: false, remaining: s * 1000, total: s * 1000 } : { running: false };
         break;
       }
@@ -2112,7 +2787,36 @@ export class Room {
   }
 
   tick(now: number) {
+    if (this.d.status !== 'playing') return;
+    if (now >= (this.expiresAt() ?? Infinity)) {
+      this.log('開始から30日を過ぎたため卓を終了しました');
+      this.end();
+      this.changed();
+      return;
+    }
+    if (this.d.pause) return;
+    if (this.d.gate) {
+      if (this.d.gate.until && now >= this.d.gate.until) {
+        this.finishGate();
+        this.settle();
+      }
+      return;
+    }
     if (this.checkTriggers(now)) this.settle();
+    const checkVote = () => {
+      const poll = currentPoll(this);
+      if (poll?.state.deadline && now >= poll.state.deadline && this.d.status === 'playing') {
+        this.closeVote(poll, true);
+        this.settle();
+      }
+    };
+    const groups = this.d.readings;
+    if (groups) {
+      for (const g of groups) {
+        if (this.d.readings !== groups || this.d.gate) break;
+        this.withReading(g, checkVote);
+      }
+    } else checkVote();
     const t = this.d.timer;
     if (!t.running || !t.endsAt || now < t.endsAt) return;
     this.d.timer = { running: false, remaining: 0, total: t.total };
@@ -2120,8 +2824,9 @@ export class Room {
     this.system('時間になりました');
     this.toast('all', '時間になりました');
     this.hooks.discord(this, { type: 'timer' });
-    const ph = this.phase();
-    if (ph && this.d.status === 'playing' && this.effAdvance(ph) === 'timer') this.pendingJump = { next: true };
+    const pool = this.pool();
+    if (pool) this.expirePool(pool, true);
+    else this.timeoutAdvance();
     this.settle();
   }
 

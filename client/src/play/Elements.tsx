@@ -4,14 +4,20 @@ import type { ElementV } from '../../../shared/protocol';
 import type { ElementStyle, ElementType } from '../../../shared/scenario';
 import { cx } from '../lib/util';
 import { RichText } from '../ui/RichText';
+import type { Act } from '../lib/room';
+import { useDeck } from './Deck';
+import { CharacterStatusPanel } from './CharacterStatusPanel';
 
 export interface ElementVisualProps {
+  status?: ElementV['status'];
+  onOpenItem?: (id:string) => void;
+  opensDialog?: boolean;
   type: ElementType;
   label?: string;
   sub?: string;
   image?: string;
   style?: ElementStyle;
-  item?: { name: string; image?: string; visible: boolean };
+  item?: { name: string; image?: string; visible: boolean; hoverImage?: boolean };
   disabled?: boolean;
   done?: boolean;
   clickable?: boolean;
@@ -76,6 +82,8 @@ export function ElementVisual(p: ElementVisualProps) {
   const hidden = p.hiddenFromMe ? 'el-hidden-gm' : undefined;
 
   switch (p.type) {
+    case 'status':
+      return <CharacterStatusPanel data={p.status} css={css} hidden={hidden} open={p.onOpenItem}/>;
     case 'system':
       return (
         <div
@@ -83,6 +91,15 @@ export function ElementVisual(p: ElementVisualProps) {
           style={{ background: '#1c1c1e', color: '#fff', borderRadius: '0.2cqh', ...css }}
           onClick={p.editor ? undefined : p.onClick}
           role={p.editor ? undefined : 'button'}
+          aria-haspopup={p.opensDialog ? 'dialog' : undefined}
+          tabIndex={p.opensDialog ? 0 : undefined}
+          onKeyDown={p.opensDialog ? e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              e.stopPropagation();
+              if (!e.repeat) e.currentTarget.click();
+            }
+          } : undefined}
         >
           {p.image && <img src={p.image} alt="" style={{ maxHeight: '70%', maxWidth: '90%', objectFit: 'contain' }} />}
           {p.label && <span className="el-system-label">{p.label}</span>}
@@ -141,9 +158,10 @@ export function ElementVisual(p: ElementVisualProps) {
       const it = p.item;
       const visible = it?.visible ?? true;
       return (
-        <div className={cx('el el-item', !visible && 'el-item-back', hidden)} style={{ borderRadius: css.borderRadius }} onClick={p.editor ? undefined : p.onClick}>
-          {visible && it?.image ? <img src={it.image} alt="" /> : <span style={{ flex: 1, display: 'flex', alignItems: 'center', fontSize: '5cqh' }}>{visible ? '資料' : '？'}</span>}
+        <div className={cx('el el-item', !visible && 'el-item-back', it?.hoverImage && 'el-item-zoom', hidden)} style={{ borderRadius: css.borderRadius }} onClick={p.editor ? undefined : p.onClick}>
+          {it?.image ? <img src={it.image} alt="" /> : <span style={{ flex: 1, display: 'flex', alignItems: 'center', fontSize: '5cqh' }}>{visible ? '資料' : '？'}</span>}
           <span className="el-item-name">{it?.name ?? '情報・アイテム'}</span>
+          {!p.done && p.costText && <span className="el-item-name">{p.costText}</span>}
         </div>
       );
     }
@@ -165,24 +183,36 @@ export function ElementVisual(p: ElementVisualProps) {
   }
 }
 
+export function confirmInspection(el: ElementV) {
+  if (el.lockedMessage != null) {
+    window.alert(el.lockedMessage || '今は調べられません');
+    return false;
+  }
+  return !el.confirmMessage || window.confirm(el.confirmMessage);
+}
+
 /** プレイ画面の要素レイヤー */
 export function ScreenLayer({
   elements,
-  onClick,
+  act,
   onAnswer,
   onOpenItem,
 }: {
   elements: ElementV[];
-  onClick: (id: string) => void;
+  act: Act;
   onAnswer: (id: string, text: string) => Promise<boolean>;
   onOpenItem: (itemId: string) => void;
 }) {
+  const deck = useDeck(elements,act);
   return (
     <div className="layer" style={{ zIndex: 3 }}>
+      {deck.modal}
       {elements.map((el) => (
-        <div key={el.id} style={{ position: 'absolute', left: `${el.x}%`, top: `${el.y}%`, width: `${el.w}%`, height: `${el.h}%` }}>
+        <div key={el.id} data-card={el.movable ? el.id : undefined} title={el.help} style={{ position: 'absolute', left: `${el.x}%`, top: `${el.y}%`, width: `${el.w}%`, height: `${el.h}%` }}>
           <ElementVisual
             type={el.type}
+            status={el.status}
+            onOpenItem={onOpenItem}
             label={el.label}
             sub={el.sub}
             image={el.image}
@@ -195,7 +225,10 @@ export function ScreenLayer({
             costText={el.cost ? `${el.cost.amount}pt` : undefined}
             remaining={el.remaining}
             onClick={() => {
-              if (el.clickable && !el.disabled) onClick(el.id);
+              if (el.clickable && !el.disabled) {
+                if (el.deck) deck.open(el);
+                else if (confirmInspection(el)) void act({ t:'click', element:el.id, confirmId:el.confirmId });
+              }
               else if (el.type === 'item' && el.item?.visible) onOpenItem(el.item.id);
             }}
             onAnswer={(text) => onAnswer(el.id, text)}

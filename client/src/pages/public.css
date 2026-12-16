@@ -1,0 +1,47 @@
+.public-page,.guide-wrap { max-width: 1240px; padding: 0 clamp(20px,5vw,68px); margin: auto; }
+.pub-head { display:flex; align-items:center; gap:24px; padding:22px 0; border-bottom:1px solid var(--border2); }
+.pub-head a,.pub-steps a { color:var(--text); text-decoration:none }
+.pub-head a:hover,.pub-steps a:hover h2 { color:var(--accent-2) }
+.pub-hero { display:grid; grid-template-columns: 1fr 1.08fr; gap:6%; align-items:center; padding: clamp(40px,7vh,96px) 0; }
+.pub-label,.folio-cap { color: var(--accent-2); letter-spacing:.15em; font: 12px var(--font-mono); }
+.pub-hero h1 { font: 700 clamp(36px,4.3vw,64px)/1.4 var(--font-serif); margin:22px 0; letter-spacing:.07em; }
+.pub-hero p,.pub-steps p { line-height:2; color:#c9c4b9; }
+.pub-hero .room-form { display:flex; gap:8px; margin:26px 0 14px; }
+.room-form .input { width:165px; letter-spacing:.12em }
+.room-form .btn { padding:9px 24px }
+.pub-auth { max-width:410px; }
+.pub-auth .btn-block { width:auto; }
+.pub-auth .small { line-height:1.65; color:var(--muted) }
+.folio { border:1px solid #716044; background:#161515; padding:12px; }
+.folio-cap { padding:2px 4px 14px; display:flex; justify-content:space-between; }
+.folio img { width:100%; display:block; }
+.folio-dialogue { padding:15px 12px 5px; }
+.folio-dialogue b { color:var(--accent-2); font:600 14px var(--font-serif); letter-spacing:.15em }
+.folio-dialogue p { white-space:pre-line; min-height:4em; color:var(--text); font:16px/2 var(--font-serif); margin:10px 0 }
+.pub-steps { display:grid; grid-template-columns:repeat(3,1fr); gap:4%; border-block:1px solid var(--border2); padding:34px 0; }
+.pub-steps h2 { display:inline; margin-left:20px; font:600 24px var(--font-serif); }
+.pub-steps h2 span { font:16px var(--font); color:var(--accent-2) }
+.pub-steps p { margin-bottom:0 }
+.guide-body { display:grid; grid-template-columns:218px minmax(0,1fr); gap:6%; padding:36px 0 90px; }
+.guide-body nav { position:sticky; top:24px; align-self:start; max-height:90vh; overflow:auto; }
+.guide-body nav a { display:block; font-size:13px; color:#c5c1b6; padding:7px 0; text-decoration:none; }
+.guide-body nav a:hover { color:var(--accent-2) }
+.guide-body article { font-size:15px; line-height:1.95; overflow-wrap:anywhere }
+.guide-body h1,.guide-body h2 { font-family:var(--font-serif); }
+.guide-body h2 { border-top:1px solid var(--border2); padding-top:26px; margin:44px 0 14px; color:var(--accent-2); scroll-margin:16px; }
+.guide-body h3 { margin-top:30px; }
+.guide-body table { display:block; overflow:auto; border-collapse:collapse; }
+.guide-body th,.guide-body td { padding:8px 12px; border:1px solid var(--border2); text-align:left; min-width:100px; }
+.guide-body th { background:var(--surface2); }
+.guide-body pre { background:var(--surface); padding:16px; white-space:pre-wrap; overflow-wrap:anywhere; font:14px/1.8 var(--font-mono) }
+.guide-body pre code { background:none; padding:0; white-space:inherit; }
+@media(max-width:850px) {
+ .pub-hero,.pub-steps,.guide-body { grid-template-columns:minmax(0,1fr); gap:26px; }
+ .guide-body nav { position:static; max-height:none; }
+ .pub-head { gap:14px; font-size:13px; }
+ .pub-label,.folio-cap { font-size:11px; letter-spacing:.07em; }
+ .pub-hero h1 { font-size:clamp(29px,8vw,50px); }
+ .room-form .btn { padding:8px 12px; }
+ .room-form .input { flex:1; min-width:0; }
+ .folio-dialogue p { min-height:6em; }
+}

@@ -132,12 +132,15 @@ export async function handleInteraction(ctx: Ctx): Promise<Response> {
       (async () => {
         try {
           await ensureSamples(env);
-          const row = await getRow(env, String(opt('scenario') ?? ''));
+          const row = await getRow(env, String(opt('scenario') ?? ''), user.id);
           if (!canPlay(user, row)) throw new GameError('このシナリオは非公開のため遊べません');
           const sc = parseScenario(row);
           const admin = await isAdmin(env, user);
+          if (row.access_nonce && !canEdit(user,row,admin))
+            throw new GameError('部屋作成キーのある作品です。ブラウザからキーを入力して部屋を作ってください。');
           const mode = (String(opt('mode') ?? '') || (sc.meta.gmMode === 'gmless' ? 'gmless' : 'gm')) as 'gm' | 'gmless';
           if (mode === 'gmless' && sc.meta.gmMode === 'gm') throw new GameError('このシナリオはGMが必要です。mode を「GMあり」にしてください');
+          if (mode === 'gm' && sc.meta.gmMode === 'gmless') throw new GameError('このシナリオはGMレス専用です');
           if (mode === 'gm' && !canEdit(user, row, admin))
             throw new GameError('GMありの卓を作れるのは、このシナリオの作者だけです（GMはすべての秘密を見られるため）。GMレスで作るか、シナリオを複製してください');
           const notes: string[] = [];

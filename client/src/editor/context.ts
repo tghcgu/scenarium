@@ -12,6 +12,7 @@ export interface EditorCtx {
   checkpoint: () => void;
   assetUrl: (ref?: string | null) => string | undefined;
   upload: (files: FileList | File[]) => Promise<Asset[]>;
+  removeAsset: (assetId: string) => Promise<void>;
   test: (phaseId?: string, line?: number) => void;
   select: (section: string) => void;
 }

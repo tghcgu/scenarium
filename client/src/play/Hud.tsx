@@ -4,7 +4,9 @@ import type { ElementV, PlayView } from '../../../shared/protocol';
 import { SYSTEM_LABEL, type SystemKind } from '../../../shared/scenario';
 import type { Act } from '../lib/room';
 import { fmtTime } from '../lib/util';
-import { ElementVisual } from './Elements';
+import { confirmInspection, elementCss, ElementVisual } from './Elements';
+import { Tutorial } from './TutorialPanel';
+import { useDeck } from './Deck';
 
 /** 画面の中で開く窓 */
 export type PanelKind = 'docs' | 'chars' | 'settings' | 'gm';
@@ -37,6 +39,7 @@ function sysVisible(kind: SystemKind, view: PlayView): boolean {
     case 'timer':
       return !lobby && (view.timer.running || !!view.timer.remaining);
     case 'settings':
+    case 'tutorial':
       return true;
     default:
       return !lobby;
@@ -59,6 +62,7 @@ export function HudLayer({
   onOpenItem: (itemId: string) => void;
 }) {
   const [, tick] = useState(0);
+  const [tutorial, setTutorial] = useState<string | null>(null);
   const ticking = view.timer.running && view.hud.some((e) => e.sys === 'timer');
   useEffect(() => {
     if (!ticking) return;
@@ -69,6 +73,8 @@ export function HudLayer({
   const r = view.ready;
   const run = (el: ElementV) => {
     switch (el.sys) {
+      case 'tutorial':
+        return setTutorial(el.id);
       case 'ready':
         return void act({ t: 'ready', value: !r.mine });
       case 'advance':
@@ -76,6 +82,7 @@ export function HudLayer({
       case 'voice':
         if (view.room.discord?.mainVoiceUrl) window.open(view.room.discord.mainVoiceUrl, '_blank', 'noreferrer');
         return;
+      case 'progress':
       case 'timer':
       case undefined:
         return;
@@ -93,15 +100,24 @@ export function HudLayer({
   };
 
   const els = view.hud.filter((el) => el.type !== 'system' || (el.sys && el.sys in SYSTEM_LABEL && sysVisible(el.sys, view)));
+  const help = els.find(el => el.sys === 'tutorial' && el.id === tutorial);
+  const deck = useDeck(els,act,true);
   const box = (el: { x: number; y: number; w: number; h: number }) => ({ position: 'absolute' as const, left: `${el.x}%`, top: `${el.y}%`, width: `${el.w}%`, height: `${el.h}%` });
   return (
     <div className="layer hud-layer">
       {els.map((el) => (
-        <div key={el.id} style={box(el)}>
-          {el.type === 'system' ? (
+        <div key={el.id} title={el.help} style={box(el)}>
+          {el.type === 'system' && el.sys === 'progress' ? (
+            el.milestones?.length ? <ol aria-label="進み具合" className="hud-progress" style={elementCss('system',el.style)}>
+              {el.milestones.map((m,i) => <li key={i} className="ellipsis" aria-current={m.state==='current' ? 'step' : undefined}>
+                {m.state==='done' && '✓ '}{m.label}
+              </li>)}
+            </ol> : null
+          ) : el.type === 'system' ? (
             <ElementVisual
               type="system"
               label={label(el)}
+              opensDialog={el.sys === 'tutorial'}
               image={el.image}
               style={el.style}
               hiddenFromMe={el.hiddenFromMe}
@@ -112,6 +128,8 @@ export function HudLayer({
           ) : (
             <ElementVisual
               type={el.type}
+              status={el.status}
+              onOpenItem={onOpenItem}
               label={el.label}
               sub={el.sub}
               image={el.image}
@@ -124,7 +142,10 @@ export function HudLayer({
               costText={el.cost ? `${el.cost.amount}pt` : undefined}
               remaining={el.remaining}
               onClick={() => {
-                if (el.clickable && !el.disabled) void act({ t: 'click', element: el.id, hud: true });
+                if (el.clickable && !el.disabled) {
+                  if (el.deck) deck.open(el);
+                  else if (confirmInspection(el)) void act({ t: 'click', element: el.id, hud: true, confirmId: el.confirmId });
+                }
                 else if (el.type === 'item' && el.item?.visible) onOpenItem(el.item.id);
               }}
               onAnswer={async (text) => {
@@ -135,6 +156,8 @@ export function HudLayer({
           )}
         </div>
       ))}
+      {deck.modal}
+      {help && <Tutorial key={view.me.memberId} title={label(help)} view={view} hud={els} onClose={() => setTutorial(null)} />}
     </div>
   );
 }

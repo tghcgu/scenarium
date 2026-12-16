@@ -1,6 +1,7 @@
 // Discordでログインしていなければ、ログイン画面を出す
 import { createContext, type ReactNode, useContext, useEffect, useState } from 'react';
 import { RoomEntry } from '../play/RoomEntry';
+import { Welcome } from '../pages/Welcome';
 import { api, loginUrl, type Me, type MeUser } from './api';
 
 const AuthContext = createContext<Me | null>(null);
@@ -30,14 +31,11 @@ function SetupGuide({ me }: { me: Me }) {
 function LoginPage({ me, note }: { me: Me; note?: string }) {
   const [name, setName] = useState('');
   return (
-    <div className="join-page">
-      <div className="card join-card center">
-        <div className="logo-mark logo-mark-lg">謎</div>
-        <h2 style={{ marginBottom: 4 }}>謎卓</h2>
-        <p className="muted small">Discordで話しながら、ブラウザで遊ぶマダミス・ADV・脱出ゲームの卓</p>
+    <Welcome>
+      <div className="pub-auth">
         {note && <div className="notice mt">{note}</div>}
         {me.discord.loginReady ? (
-          <a className="btn btn-primary btn-lg btn-block mt" href={loginUrl()}>
+          <a className="btn btn-block" href={loginUrl()}>
             Discordでログイン
           </a>
         ) : (
@@ -59,7 +57,7 @@ function LoginPage({ me, note }: { me: Me; note?: string }) {
           </form>
         )}
       </div>
-    </div>
+    </Welcome>
   );
 }
 
@@ -72,6 +70,7 @@ export function AuthGate({ children, room }: { children: ReactNode; room?: strin
       .then(setMe)
       .catch((e) => setError((e as Error).message));
   }, []);
+  if (error && !room && location.pathname === '/') return <Welcome><div className="notice">ログインサーバーに接続できません。<button className="btn btn-sm" onClick={() => location.reload()}>再試行</button></div></Welcome>;
   if (error)
     return (
       <div className="join-page">

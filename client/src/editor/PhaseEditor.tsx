@@ -1,6 +1,10 @@
 // フェーズの編集
 import { useState } from 'react';
-import type { AdvanceMode, ExploreConfig, Phase, PhaseKind, VoteOption } from '../../../shared/scenario';
+import type { AdvanceMode, ExploreConfig, Phase, PhaseKind } from '../../../shared/scenario';
+import { VotePhaseEditor } from './VoteEditor';
+import { phaseScreen } from '../../../shared/board';
+import { GameSettings } from './GameSettings';
+import { DocumentSettings } from './DocumentSettings';
 import { ADVANCE_LABEL, formatSeconds, newId, PHASE_KIND_LABEL, PHASE_KIND_TAG } from '../../../shared/scenario';
 import { parseDuration } from '../../../shared/script';
 import { cx } from '../lib/util';
@@ -10,8 +14,9 @@ import { useEd } from './context';
 import { AssetSelect, Field, NumInput, Select, TextArea, TextInput, Toggle, CharSelect } from './fields';
 import { ScreenEditor } from './ScreenEditor';
 import { ScriptEditor } from './ScriptEditor';
+import { PhaseEffects, PhaseTimers } from './PhaseEffects';
 
-type Tab = 'content' | 'screen' | 'explore' | 'vote' | 'next' | 'actions' | 'discord' | 'guide';
+type Tab = 'content' | 'screen' | 'explore' | 'vote' | 'next' | 'actions' | 'discord' | 'guide' | 'effects' | 'timers';
 
 function TimerInput({ value, onChange }: { value?: number; onChange: (v: number | undefined) => void }) {
   const [text, setText] = useState(value ? formatSeconds(value) : '');
@@ -125,17 +130,17 @@ export function PhaseEditor({ phaseId }: { phaseId: string }) {
   if (!phase) return <div className="ed-page empty">フェーズが見つかりません</div>;
 
   const upd = (fn: (p: Phase) => void, key?: string) => ed.update((d) => fn(d.phases[idx]), key ? { coalesce: `phase.${phase.id}.${key}` } : undefined);
+  const { board, screen } = phaseScreen(ed.sc,phase);
 
   const tabs: [Tab, string][] = [
     ['content', phase.kind === 'script' ? '台本' : '本文'],
     phase.kind === 'explore'
       ? ['explore', '場所']
-      : ['screen', `画面${phase.screen?.elements.length ? `（${phase.screen.elements.length}）` : ''}`],
+      : ['screen', `画面${screen?.elements.length ? `（${screen.elements.length}）` : ''}`],
   ];
   if (phase.kind === 'vote') tabs.push(['vote', '投票']);
-  tabs.push(['next', '次へ・分岐'], ['actions', '処理'], ['discord', 'Discord'], ['guide', '進行ガイド']);
+  tabs.push(['effects', '演出'], ['timers', '時間'], ['next', '次へ・分岐'], ['actions', '処理'], ['discord', 'Discord'], ['guide', '進行ガイド']);
 
-  const voteOpts = phase.vote?.options;
 
   return (
     <div className={cx('ed-page', (tab === 'screen' || tab === 'content') && 'ed-page-wide')}>
@@ -167,8 +172,9 @@ export function PhaseEditor({ phaseId }: { phaseId: string }) {
         <Field label="進め方" help={phase.advance === 'gm' ? 'GMレスの卓では「全員の準備完了」になります' : undefined}>
           <Select value={phase.advance} onChange={(v: AdvanceMode) => upd((p) => (p.advance = v))} options={(Object.keys(ADVANCE_LABEL) as AdvanceMode[]).map((k) => [k, ADVANCE_LABEL[k]])} />
         </Field>
-        <Field label="タイマー（始まったら自動で開始）">
-          <TimerInput key={phase.id} value={phase.timer} onChange={(v) => upd((p) => (p.timer = v))} />
+        <Field label="タイマー（「時間」で詳細設定）">
+          {phase.timerPoolId ? <button className="btn" onClick={() => setTab('timers')}>共有中　{ed.sc.timerPools?.find((p) => p.id === phase.timerPoolId)?.name ?? 'プールが見つかりません'}</button>
+            : <TimerInput key={phase.id} value={phase.timer} onChange={(v) => upd((p) => (p.timer = v))} />}
         </Field>
       </div>
       <div className="grid3">
@@ -226,63 +232,49 @@ export function PhaseEditor({ phaseId }: { phaseId: string }) {
       </div>
 
       {tab === 'content' && (phase.kind === 'script' ? <ScriptEditor phase={phase} phaseIndex={idx} /> : <BodyEditor phase={phase} upd={upd} />)}
-      {tab === 'screen' && (
+      {tab === 'content' && phase.kind === 'free' && <GameSettings phase={phase} upd={upd}/>}
+      {tab === 'content' && phase.kind === 'handout' && <DocumentSettings phase={phase} upd={upd}/>}
+      {tab === 'screen' && <>
+        {phase.kind === 'board' && <div className="screen-toolbar small">
+          <label className="row">自由盤面セット
+            <select className="select select-sm" style={{ width: 'auto', maxWidth: 240 }} value={board?.id ?? ''} onChange={e => {
+              const id = e.target.value;
+              upd(p => { p.boardSetId = id || undefined; });
+            }}>
+              <option value="">このフェーズだけ</option>
+              {ed.sc.boardSets?.map(s => <option key={s.id} value={s.id}>{s.name || '名前なし'}</option>)}
+            </select>
+          </label>
+          <button className="btn btn-sm" onClick={() => ed.update(d => {
+            const copy = structuredClone(screen ?? { elements: [] });
+            delete copy.background;
+            const sets = d.boardSets ??= [];
+            const id = newId('board');
+            sets.push({ id, name: '盤面セット ' + (sets.length + 1), screen: copy });
+            d.phases[idx].boardSetId = id;
+          })}>＋ 今の盤面からセットを作る</button>
+          {board && <>
+            <label className="row">セット名
+              <TextInput value={board.name} onChange={v => ed.update(d => {
+                d.boardSets!.find(s => s.id === board.id)!.name = v;
+              }, { coalesce: 'board.name.' + board.id })} />
+            </label>
+            <span className="muted">同じセットを使う全フェーズに反映されます。背景はフェーズごとに設定できます。</span>
+          </>}
+        </div>}
         <ScreenEditor
-          screen={phase.screen}
-          mutate={(d) => (d.phases[idx].screen ??= { elements: [] })}
+          key={board?.id ?? ''}
+          allowCardLayout={phase.kind === 'board'}
+          screen={screen}
+          mutate={d => board ? d.boardSets!.find(s => s.id === board.id)!.screen : (d.phases[idx].screen ??= { elements: [] })}
+          onBackground={board ? v => upd(p => { (p.screen ??= { elements: [] }).background = v; }) : undefined}
           note={phase.kind !== 'board' ? 'ここに置いた要素は、テキストウィンドウや窓の後ろ（背景の上）に表示されます。' : undefined}
         />
-      )}
+      </>}
       {tab === 'explore' && <ExploreSettings phase={phase} upd={upd} />}
-      {tab === 'vote' && phase.vote && (
-        <div style={{ maxWidth: 640 }}>
-          <Field label="質問">
-            <TextInput value={phase.vote.question} onChange={(v) => upd((p) => (p.vote!.question = v), 'vq')} />
-          </Field>
-          <Field label="選択肢">
-            <Select
-              value={voteOpts === 'characters' ? 'characters' : 'custom'}
-              onChange={(v) => upd((p) => (p.vote!.options = v === 'characters' ? 'characters' : [{ id: newId('o'), label: '選択肢1' }]))}
-              options={[
-                ['characters', 'プレイヤーキャラクター全員'],
-                ['custom', '自由に作る'],
-              ]}
-            />
-          </Field>
-          {Array.isArray(voteOpts) && (
-            <div className="act-list mb">
-              {voteOpts.map((o: VoteOption, i) => (
-                <div key={o.id} className="row row-nowrap">
-                  <input
-                    className="input grow"
-                    value={o.label}
-                    onChange={(e) => upd((p) => ((p.vote!.options as VoteOption[])[i].label = e.target.value), `vo.${o.id}`)}
-                  />
-                  <button className="icon-btn" onClick={() => upd((p) => (p.vote!.options = (p.vote!.options as VoteOption[]).filter((_, j) => j !== i)))}>
-                    ✕
-                  </button>
-                </div>
-              ))}
-              <button className="btn btn-sm" onClick={() => upd((p) => (p.vote!.options as VoteOption[]).push({ id: newId('o'), label: `選択肢${voteOpts.length + 1}` }))}>
-                ＋ 選択肢を追加
-              </button>
-            </div>
-          )}
-          <Field label="同票の時">
-            <Select
-              value={phase.vote.tie}
-              onChange={(v) => upd((p) => (p.vote!.tie = v))}
-              options={[
-                ['gm', 'GMが決める（GMレスならランダム）'],
-                ['random', 'ランダムで決める'],
-                ['none', '決めない（分岐の「どれにも当てはまらない」へ）'],
-              ]}
-            />
-          </Field>
-          <Toggle checked={phase.vote.showVoters} onChange={(v) => upd((p) => (p.vote!.showVoters = v))} label="結果で誰が誰に投票したかを見せる" />
-          <div className="notice mt small">投票の結果で分岐するには「次へ・分岐」タブで「条件で分岐する」→「投票の結果」を使います。</div>
-        </div>
-      )}
+      {tab === 'effects' && <PhaseEffects phase={phase} upd={upd} />}
+      {tab === 'timers' && <PhaseTimers phase={phase} upd={upd} />}
+      {tab === 'vote' && <VotePhaseEditor phase={phase} upd={upd} />}
       {tab === 'next' && (
         <div style={{ maxWidth: 640 }}>
           <div className="ed-lead">このフェーズが終わった後、どこへ進むか。</div>
@@ -381,6 +373,8 @@ export function PhaseEditor({ phaseId }: { phaseId: string }) {
         <div style={{ maxWidth: 720 }}>
           <div className="ed-lead">GMだけに見える、このフェーズの進め方のメモです。</div>
           <TextArea rows={10} value={phase.guide} onChange={(v) => upd((p) => (p.guide = v || undefined), 'guide')} placeholder="例：全員がHOを読み終えたら次へ。〇〇の質問には△△と答える。" />
+          <div className="ed-lead mt">GMレスのとき、全員の資料と設定画面に表示する進行ガイドです。</div>
+          <TextArea rows={6} value={phase.gmlessGuide} onChange={(v) => upd((p) => (p.gmlessGuide = v || undefined), 'gmlessGuide')} placeholder="例：全員が資料を読み終えたら、準備完了を押してください。" />
         </div>
       )}
       <hr />

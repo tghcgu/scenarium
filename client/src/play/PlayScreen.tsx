@@ -1,5 +1,7 @@
 // プレイ画面の全体レイアウト
-import { useEffect, useState } from 'react';
+import { APP_MARK, APP_NAME } from '../../../shared/brand';
+import './theme.css';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { PlayView, TimerV } from '../../../shared/protocol';
 import { audio } from '../lib/audio';
 import type { Act, ConnStatus, PopupFx, RoomHandle } from '../lib/room';
@@ -9,9 +11,10 @@ import { RichText } from '../ui/RichText';
 import { GmPanel } from './GmPanel';
 import { HudLayer, PANEL_TITLE, type PanelKind } from './Hud';
 import { MultiView } from './MultiView';
-import { SettingsBody, SettingsMenu } from './Settings';
+import { Paused, SettingsBody, SettingsMenu } from './Settings';
+import './play-tools.css';
 import { CharactersPanel, DocsPanel, ItemModal, LogPanel } from './SidePanel';
-import { charOf, Stage } from './Stage';
+import { charOf, Stage, useHold } from './Stage';
 
 type Tab = 'docs' | 'chars' | 'log' | 'gm';
 
@@ -31,7 +34,7 @@ function Timer({ timer, now }: { timer: TimerV; now: () => number }) {
   );
 }
 
-function TopBar({ view, now, status }: { view: PlayView; now: () => number; status: ConnStatus }) {
+function TopBar({ view, act, now, status }: { view: PlayView; act: Act; now: () => number; status: ConnStatus }) {
   const ph = view.phase;
   const me = view.members.find((m) => m.id === view.me.memberId);
   const ch = charOf(view, view.me.charId);
@@ -39,7 +42,7 @@ function TopBar({ view, now, status }: { view: PlayView; now: () => number; stat
     <header className="play-top">
       <a className="logo" href="/" style={{ fontSize: 16 }} title="トップへ">
         <span className="logo-mark" style={{ width: 28, height: 28, fontSize: 16 }}>
-          謎
+          {APP_MARK}
         </span>
       </a>
       <span className="play-title ellipsis">{view.room.title}</span>
@@ -56,46 +59,78 @@ function TopBar({ view, now, status }: { view: PlayView; now: () => number; stat
         </span>
         <span className="badge">{view.me.role === 'gm' ? 'GM' : view.me.role === 'spectator' ? '観戦' : 'プレイヤー'}</span>
       </span>
-      <SettingsMenu />
+      <SettingsMenu view={view} act={act} />
       <span className={cx('dot', status === 'connected' && 'dot-on')} title={status === 'connected' ? '接続中' : '再接続中…'} />
     </header>
   );
 }
 
-function BottomBar({ view, act, setViewAs, multi, setMulti }: { view: PlayView; act: Act; setViewAs: (id: string | undefined) => void; multi: boolean; setMulti: (v: boolean) => void }) {
+function PhoneFrame({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+  useEffect(() => {
+    const resize = new ResizeObserver(([e]) => setScale(Math.min(1, e.contentRect.width / 844, e.contentRect.height / 390)));
+    resize.observe(ref.current!);
+    return () => resize.disconnect();
+  }, []);
+  return <div className="test-phone" ref={ref}><div className="play-solo" style={{ transform: `scale(${scale})` }}>
+    <div className="stage-wrap">{children}</div>
+  </div></div>;
+}
+
+function TestBar({ room, multi, setMulti, phone, setPhone }: {
+  room: RoomHandle; multi: boolean; setMulti: (v: boolean) => void; phone: boolean; setPhone: (v: boolean) => void;
+}) {
+  const { act, setViewAs } = room;
+  const view = room.view!;
+  const test = view.test!;
+  const solo = view.room.solo;
+  const [endings, setEndings] = useState(false);
+  return (
+    <div className="testbar" role="toolbar" aria-label={solo ? '1人用' : 'テストプレイ'}>
+      <b>{solo ? '1人用' : 'テストプレイ'}</b>
+      {!solo && test.options.length > 2 && <button className="btn btn-sm" onClick={() => {
+        setViewAs(undefined);
+        setPhone(false);
+        setMulti(!multi);
+      }}>{multi ? '1人ずつ見る' : '全員の画面を並べる'}</button>}
+      {!multi && <select className="select select-sm" aria-label="視点" value={test.viewAs} onChange={(e) => setViewAs(e.target.value === test.options[0]?.memberId ? undefined : e.target.value)}>
+        {test.options.map((o) => <option key={o.memberId} value={o.memberId}>{o.label}</option>)}
+      </select>}
+      {!solo && <>
+        <select className="select select-sm" aria-label="GMの有無" value={view.room.mode} onChange={(e) => void act({ t: 'test.mode', mode: e.target.value === 'gm' ? 'gm' : 'gmless' })}>
+          <option value="gm">GMあり</option><option value="gmless">GMレス</option>
+        </select>
+        <button className={cx('btn btn-sm', phone && 'btn-on')} aria-pressed={phone} onClick={() => {
+          setMulti(false);
+          if (!phone && multi) setViewAs(test.options[1]?.memberId);
+          setPhone(!phone);
+        }}>{phone ? '通常の大きさ' : 'スマホ 844 × 390'}</button>
+      </>}
+      {view.room.status === 'playing' && <>
+        {!solo && [-60, 60].map((seconds) => <button key={seconds} className="btn btn-sm" disabled={view.timer.total == null}
+          onClick={() => void act({ t: 'gm.timer', op: 'add', seconds })}>{seconds > 0 ? '＋' : '−'}1分</button>)}
+        <button className="btn btn-sm" onClick={() => void act({ t: 'gm.next' })}>{view.phase?.gate ? '確認を終える' : '次のフェーズへ'} ▶</button>
+      </>}
+      {solo && <>
+        <button className="btn btn-sm" onClick={() => setEndings(true)}>エンディング一覧</button>
+        <span className="muted small">この端末に自動保存</span>
+        {endings && <Modal open onClose={() => setEndings(false)} title="エンディング一覧" size="sm">
+          {solo.endings.map((p) => <p key={p.id}>{p.reached ? '✓ ' + p.name : '未到達'}</p>)}
+          {!solo.endings.length && <p>登録されたエンディングはありません。</p>}
+        </Modal>}
+      </>}
+    </div>
+  );
+}
+
+function BottomBar({ view, act, now }: { view: PlayView; act: Act; now: () => number }) {
   const r = view.ready;
   const s = view.script;
+  const hold = useHold(view, now) && view.me.role !== 'gm' && !!s && !s.done;
   const discordLinked = !!view.room.discord?.linked;
   return (
     <div className="play-bottom">
-      {view.test && (
-        <span className="testbar">
-          テストプレイ
-          {view.test.options.length > 1 && (
-            <button
-              className="btn btn-sm"
-              onClick={() => {
-                setViewAs(undefined);
-                setMulti(!multi);
-              }}
-            >
-              {multi ? '1人ずつ見る' : '全員の画面を並べる'}
-            </button>
-          )}
-          {!multi && (
-            <>
-              視点：
-              <select className="select select-sm" style={{ width: 'auto' }} value={view.test.viewAs} onChange={(e) => setViewAs(e.target.value === view.test!.options[0]?.memberId ? undefined : e.target.value)}>
-                {view.test.options.map((o) => (
-                  <option key={o.memberId} value={o.memberId}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </>
-          )}
-        </span>
-      )}
       {discordLinked && view.room.discord?.mainVoiceUrl && view.me.role !== 'gm' && (
         <a className="btn btn-sm btn-ghost" href={view.room.discord.mainVoiceUrl} target="_blank" rel="noreferrer" title="Discordでボイスチャンネルを開きます。一度入れば、あとは画面の操作に合わせて自動で移動します">
           Discordのボイスに入る
@@ -113,7 +148,7 @@ function BottomBar({ view, act, setViewAs, multi, setMulti }: { view: PlayView; 
         </>
       )}
       {view.canAdvance && (
-        <button className="btn btn-lg btn-primary" onClick={() => void act({ t: 'advance', step: s && !s.done ? s.step : undefined })} title={s && !s.done ? 'スペースキーでも進めます' : undefined}>
+        <button className="btn btn-lg btn-primary" disabled={hold} onClick={() => void act({ t: 'advance', step: s && !s.done ? s.step : undefined })} title={s && !s.done ? 'スペースキーでも進めます' : undefined}>
           {view.advanceLabel ?? '次へ'} ▶
         </button>
       )}
@@ -168,7 +203,7 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
   const [seenItems, setSeenItems] = useState(view.items.length);
 
   useEffect(() => {
-    audio.setBgm(view.bgm?.url ?? null);
+    audio.setBgm(view.bgm?.url ?? null, view.bgm?.settings);
   }, [view.bgm?.url]);
   useEffect(() => {
     const unlock = () => audio.unlock();
@@ -178,10 +213,11 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
       window.removeEventListener('pointerdown', unlock);
       window.removeEventListener('keydown', unlock);
       audio.setBgm(null);
+      audio.stopSe(null);
     };
   }, []);
   useEffect(() => {
-    document.title = `${view.room.title} | 謎卓`;
+    document.title = `${view.room.title} | ${APP_NAME}`;
   }, [view.room.title]);
   useEffect(() => {
     if (tab === 'docs') setSeenItems(view.items.length);
@@ -201,10 +237,13 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
   }, [panel, view.items.length]);
   const panelNewItems = panel !== 'docs' && view.items.length > seenItems;
   // GMと、テストプレイ中の作者（キャラの視点に切り替えていても）は右の進行パネルつき
-  const gmLayout = view.me.gm || !!view.test;
+  const review = !view.test && (view.room.watching || (view.room.status === 'ended' && view.room.revealAll));
+  const gmLayout = view.me.gm || !!view.test || !!review;
   // テストプレイ：全員の画面を並べる（最初から並べておく）
   const [multiOn, setMultiOn] = useState(true);
-  const multi = !!view.test && view.test.options.length > 2 && multiOn;
+  const [phone, setPhone] = useState(false);
+  const multi = !view.room.solo && !!view.test && view.test.options.length > 2 && multiOn;
+  if (view.room.pause) return <Paused view={view} act={act} />;
   const hud = (
     <HudLayer
       view={view}
@@ -222,7 +261,7 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
           <div className="panel-modal">
             {panel === 'docs' && <DocsPanel view={view} onOpenItem={setOpenItem} />}
             {panel === 'chars' && <CharactersPanel view={view} act={act} />}
-            {panel === 'settings' && <SettingsBody />}
+            {panel === 'settings' && <SettingsBody view={view} act={act} />}
             {panel === 'gm' && control && <GmPanel view={view} act={act} inviteUrl={inviteUrl} />}
           </div>
         </Modal>
@@ -237,6 +276,9 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
   if (!gmLayout)
     return (
       <div className="play-solo">
+        {view.room.status === 'playing' && !view.hud.some((e) => e.sys === 'settings') && (
+          <button className="btn btn-sm settings-backup" onClick={() => setPanel('settings')}>設定</button>
+        )}
         <div className="stage-wrap">
           <Stage view={view} act={act} now={now} inviteUrl={inviteUrl} onOpenItem={setOpenItem} overlay={hud} cutins={cutins} onCutinDone={dismissCutin} />
         </div>
@@ -254,17 +296,31 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
 
   return (
     <div className="play">
-      <TopBar view={view} now={now} status={status} />
+      <div>
+        <TopBar view={view} act={act} now={now} status={status} />
+        {review && <div className="testbar">
+          {view.room.watching ? '観戦専用' : '感想戦'}
+          <select className="select select-sm" aria-label="視点" value={view.room.perspective ?? ''} onChange={(e) => room.setViewAs(e.target.value || undefined)}>
+            <option value="">{view.room.watching ? 'GMの視点' : '自分の視点'}</option>
+            {view.members.filter((m) => m.role === 'player').map((m) => <option key={m.id} value={m.id}>{charOf(view, m.charId)?.name ?? m.name}</option>)}
+          </select>
+        </div>}
+        {view.test && <TestBar room={room} multi={multi} setMulti={setMultiOn} phone={phone} setPhone={setPhone} />}
+      </div>
       <div className="play-main">
         <div className="play-center">
           {multi ? (
             <MultiView code={view.room.code} options={view.test!.options.slice(1)} />
+          ) : phone ? (
+            <PhoneFrame>
+              <Stage view={view} act={act} now={now} inviteUrl={inviteUrl} onOpenItem={setOpenItem} overlay={hud} cutins={cutins} onCutinDone={dismissCutin} />
+            </PhoneFrame>
           ) : (
             <div className="stage-wrap">
               <Stage view={view} act={act} now={now} inviteUrl={inviteUrl} onOpenItem={setOpenItem} overlay={hud} cutins={cutins} onCutinDone={dismissCutin} />
             </div>
           )}
-          <BottomBar view={view} act={act} setViewAs={room.setViewAs} multi={multi} setMulti={setMultiOn} />
+          <BottomBar view={view} act={act} now={now} />
         </div>
         <aside className="side">
           <div className="tabs">

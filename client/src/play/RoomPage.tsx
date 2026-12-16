@@ -113,3 +113,12 @@ export function RoomPage({ code }: { code: string }) {
   if (!room.view) return <div className="join-page empty">{room.status === 'disconnected' ? 'サーバーに接続できません。再接続しています…' : '読み込み中…'}</div>;
   return <PlayScreen room={room} />;
 }
+
+/** 観戦専用。部屋の参加者として登録せず、操作用のAPIも呼ばない。 */
+export function WatchPage({ code }: { code: string }) {
+  const room = useRoom(code, true, { watch: location.hash.slice(1) });
+  if (room.status === 'notMember' || room.status === 'notFound' || room.status === 'kicked')
+    return <Message title="観戦できません" body="GMから届いた観戦用リンクを確認してください。" />;
+  if (!room.view) return <div className="join-page empty">観戦画面を開いています…</div>;
+  return <PlayScreen room={room} />;
+}
