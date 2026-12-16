@@ -4,7 +4,7 @@ import { CutinDesigner, CutinPreview, presetLayers } from './CutinDesigner';
 import { assetUsage } from '../../../shared/review';
 import { phaseScreen } from '../../../shared/board';
 import type { Character, CutinTemplate, Handout, Item, ItemKind, Location, Variable } from '../../../shared/scenario';
-import { createLocation, defaultHud, ITEM_KIND_LABEL, newId } from '../../../shared/scenario';
+import { createLocation, defaultHud, ITEM_KIND_LABEL, locationVoiceGroups, newId } from '../../../shared/scenario';
 import { ActionsEditor, ConditionEditor } from './ActionsEditor';
 import { ScreenEditor } from './ScreenEditor';
 import { CharacterOptions } from './CharacterOptions';
@@ -617,6 +617,10 @@ export function LocationsEditor() {
     });
     setSelId(l.id);
   };
+  // ボイスのまとまり：同じ名前の場所は1つのボイスチャンネルを使う
+  const voiceGroups = locationVoiceGroups(locs);
+  const groupNames = [...new Set(locs.filter((l) => l.voice !== false && l.voiceGroup?.trim()).map((l) => l.voiceGroup!.trim()))];
+  const voiceMates = loc ? (voiceGroups.find((g) => g.locationIds.includes(loc.id))?.locationIds ?? []).filter((id) => id !== loc.id) : [];
   return (
     <div className="ed-page ed-page-wide">
       <div className="ed-h1">場所</div>
@@ -628,6 +632,7 @@ export function LocationsEditor() {
           {locs.map((l) => (
             <button key={l.id} className={cx('list-item', l.id === selId && 'active')} onClick={() => setSelId(l.id)}>
               <span className="grow ellipsis">{l.name}</span>
+              {l.voice !== false && l.voiceGroup?.trim() && <span className="badge" title="ボイスのまとまり">{l.voiceGroup.trim()}</span>}
               {l.hidden && <span className="badge">隠し</span>}
             </button>
           ))}
@@ -651,6 +656,29 @@ export function LocationsEditor() {
                   <Toggle checked={loc.hidden} onChange={(v) => u((l) => (l.hidden = v || undefined))} label="メニューに出さない（ボタンでだけ行ける）" />
                 </Field>
               </div>
+              {loc.voice !== false && (
+                <Field
+                  label="ボイスをまとめる（任意）"
+                  help="同じ名前を付けた場所は、1つのボイスチャンネルを使います。その中で移動してもDiscordの入退室の音が鳴りません。同じボイスにいる人どうしは、別の場所にいても声が聞こえます。"
+                >
+                  <div className="row">
+                    <TextInput className="grow" value={loc.voiceGroup} placeholder="例：1階" maxLength={50} onChange={(v) => u((l) => (l.voiceGroup = v || undefined), 'voiceGroup')} />
+                    {groupNames.filter((g) => g !== loc.voiceGroup?.trim()).map((g) => (
+                      <button key={g} className="btn btn-sm" onClick={() => u((l) => (l.voiceGroup = g))}>
+                        {g}
+                      </button>
+                    ))}
+                    {loc.voiceGroup && (
+                      <button className="btn btn-sm btn-ghost" onClick={() => u((l) => (l.voiceGroup = undefined))}>
+                        まとめない
+                      </button>
+                    )}
+                  </div>
+                  {voiceMates.length > 0 && (
+                    <div className="small muted mt">同じボイス：{voiceMates.map((id) => locs.find((l) => l.id === id)?.name).join('、')}</div>
+                  )}
+                </Field>
+              )}
               <Field label="定員（0は制限なし）">
                 <NumInput min={0} value={loc.capacity ?? 0} onChange={(n) => u((l) => (l.capacity = Math.max(0, Math.round(n)) || undefined))} />
               </Field>

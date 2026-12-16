@@ -325,6 +325,7 @@ export interface Location {
   description?: string; // 入った時に表示する説明
   screen: Screen; // 背景とボタンなど
   voice?: boolean; // Discordのボイスチャンネルを作る（既定 true）
+  voiceGroup?: string; // ボイスをまとめる名前。同じ名前の場所は1つのボイスチャンネル「📍 名前」を使い、その中の移動では入退室の音が鳴らない
   hidden?: boolean; // 移動メニューに出さない（ボタンの「場所へ移動」でだけ行ける）
   capacity?: number;
   allowedCharacterIds?: string[];
@@ -776,6 +777,20 @@ export function defaultHud(): Screen {
 
 export function createLocation(name = '新しい場所'): Location {
   return { id: newId('loc'), name, screen: { elements: [] }, voice: true };
+}
+
+/** 場所のボイスチャンネルの分け方。「ボイスをまとめる」が同じ場所は1つのチャンネルを使う */
+export function locationVoiceGroups(locations: Location[]): { name: string; locationIds: string[] }[] {
+  const groups = new Map<string, { name: string; locationIds: string[] }>();
+  for (const loc of locations) {
+    if (loc.voice === false) continue;
+    const name = loc.voiceGroup?.trim();
+    const key = name ? 'group:' + name : 'location:' + loc.id;
+    const group = groups.get(key);
+    if (group) group.locationIds.push(loc.id);
+    else groups.set(key, { name: name || loc.name, locationIds: [loc.id] });
+  }
+  return [...groups.values()];
 }
 
 export type ScenarioTemplate = 'murder' | 'adv' | 'blank';
