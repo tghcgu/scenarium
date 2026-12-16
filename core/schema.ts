@@ -456,6 +456,7 @@ export const ScenarioZ = z.looseObject({
         description: z.string().optional(),
         screen: ScreenZ,
         voice: z.boolean().optional(),
+        voiceGroup: z.string().max(50).optional(),
         hidden: z.boolean().optional(),
         capacity: z.number().int().positive().optional(),
         allowedCharacterIds: z.array(Id).optional(),

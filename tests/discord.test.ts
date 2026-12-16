@@ -3,10 +3,14 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
 import { createRoomData, Room, type RoomData } from '../core/engine/room';
-import { voiceMove } from '../core/server/discord';
-import type { Ctx } from '../core/server/env';
+import { setupChannels, voiceMove, voiceTiming } from '../core/server/discord';
+import type { Ctx, Env } from '../core/server/env';
 import { RoomContext, withRoom } from '../core/server/rooms';
 import { createPhase, createScenario } from '../shared/scenario';
+
+// 本番は2秒待つ。テストでは短くして、連続移動の扱いだけを確かめる。
+voiceTiming.settleMs = 300;
+const VOICE_STATE = 'GET /guilds/guild/voice-states/u1';
 
 // D1に送るSQLも含めて検証する。Discordの通信はすべてローカルで置き換える。
 function setup(t: TestContext, respond?: (call: string, db: DatabaseSync) => Response | void) {
@@ -84,7 +88,7 @@ test('権限の付与中に移動先が変わった場合は古い権限を回�
   });
   await move(0, 'b');
   await Promise.all(tasks);
-  assert.deepEqual(calls, ['PUT /channels/B/permissions/u1', 'DELETE /channels/A/permissions/u1', 'DELETE /channels/B/permissions/u1']);
+  assert.deepEqual(calls, [VOICE_STATE, 'PUT /channels/B/permissions/u1', 'DELETE /channels/A/permissions/u1', 'DELETE /channels/B/permissions/u1']);
 });
 
 test('レート制限の待機中に移動した場合は再試行せず、現在地の権限を残す', async t => {
@@ -96,7 +100,7 @@ test('レート制限の待機中に移動した場合は再試行せず、現�
   });
   await move(0, 'b');
   await Promise.all(tasks);
-  assert.deepEqual(calls, ['PUT /channels/B/permissions/u1', 'PATCH /guilds/guild/members/u1 B', 'DELETE /channels/B/permissions/u1']);
+  assert.deepEqual(calls, [VOICE_STATE, 'PUT /channels/B/permissions/u1', 'PATCH /guilds/guild/members/u1 B', 'DELETE /channels/B/permissions/u1']);
 });
 
 test('ボイスなしの場所に移動したら以前の権限だけを削除する', async t => {
@@ -141,4 +145,49 @@ test('ボイス未接続の警告は非同期処理後に本人だけに届く',
   await Promise.all(tasks);
   const warnings = saved().fx?.filter(e => e.fx.kind === 'toast' && e.fx.text.includes('ボイスチャンネルに入っていない'));
   assert.deepEqual(warnings?.map(e => e.to), [[players[0].id]]);
+});
+
+test('すでに行き先のボイスにいる人は動かさない（同じボイスにまとめた場所どうしの移動）', async t => {
+  const { db, move, tasks, calls } = setup(t, call => {
+    if (call === VOICE_STATE) return Response.json({ channel_id: 'A' });
+  });
+  db.exec("UPDATE rooms SET data=json_set(data, '$.discord.locVoice.b', 'A')");
+  await move(0, 'b');
+  await Promise.all(tasks);
+  assert.deepEqual(calls, [VOICE_STATE]);
+});
+
+test('同じボイスの場所でも、全体ボイスに集められていた人は場所のボイスへ戻す', async t => {
+  const { db, move, tasks, calls } = setup(t, call => {
+    if (call === VOICE_STATE) return Response.json({ channel_id: 'main' });
+  });
+  db.exec("UPDATE rooms SET data=json_set(data, '$.discord.locVoice.b', 'A')");
+  await move(0, 'b');
+  await Promise.all(tasks);
+  assert.deepEqual(calls, [VOICE_STATE, 'PUT /channels/A/permissions/u1', 'PATCH /guilds/guild/members/u1 A']);
+});
+
+test('「ボイスをまとめる」が同じ場所は1つのボイスチャンネルを使う', async t => {
+  const sc = createScenario('sample', '試験', 'blank');
+  sc.locations = [
+    { id: 'hall', name: 'ホール', voiceGroup: '1階' },
+    { id: 'shop', name: '売店', voiceGroup: ' 1階 ' },
+    { id: 'roof', name: '屋上' },
+    { id: 'shed', name: '物置', voice: false, voiceGroup: '1階' },
+  ].map(l => ({ ...l, screen: { elements: [] } }));
+  const d = createRoomData(sc, { code: 'ABCD', mode: 'gm' });
+  d.discord = { guildId: 'guild', channelId: 'chat', created: [], muted: [], charVoice: {}, locVoice: {} };
+  const room = new Room(d, new RoomContext(new Map()).hooks);
+  const names: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    names.push(JSON.parse(String(init.body)).name);
+    return Response.json({ id: 'ch' + names.length });
+  });
+  await setupChannels({ DEV_LOGIN: '1', DISCORD_API_BASE: 'http://127.0.0.1:1', DISCORD_TOKEN: 'mock', DISCORD_CLIENT_ID: 'bot' } as unknown as Env, room);
+  const voice = d.discord.locVoice!;
+  assert.ok(voice.hall);
+  assert.equal(voice.shop, voice.hall);
+  assert.notEqual(voice.roof, voice.hall);
+  assert.equal(voice.shed, undefined);
+  assert.deepEqual(names.filter(n => n.startsWith('📍')), ['📍 1階', '📍 屋上']);
 });

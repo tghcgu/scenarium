@@ -1,5 +1,5 @@
 // Discord Bot の操作（REST API）。常時接続はせず、必要な時にAPIを呼ぶ
-import { formatSeconds } from '../../shared/scenario';
+import { formatSeconds, locationVoiceGroups } from '../../shared/scenario';
 import { APP_NAME } from '../../shared/brand';
 import type { DiscordEvent, Member, Room } from '../engine/room';
 import { GameError } from '../engine/room';
@@ -176,16 +176,17 @@ export async function setupChannels(env: Env, room: Room) {
     dl.charVoice[ch.id] = vc.id;
     dl.created.push(vc.id);
   }
-  // 場所ごとのボイス（画面で場所を移動すると、ここへ自動で移動する）
+  // 場所ごとのボイス（画面で場所を移動すると、ここへ自動で移動する）。
+  // 「ボイスをまとめる」が同じ場所は1つのチャンネルを使い、その中の移動では入退室の音を鳴らさない。
   dl.locVoice ??= {};
   const gms = room.d.members.filter((m) => m.role === 'gm' && m.discordId && !m.virtual);
-  for (const loc of (sc.locations ?? []).filter((l) => l.voice !== false)) {
+  for (const group of locationVoiceGroups(sc.locations ?? [])) {
     const vc = await dapi<{ id: string }>(
       env,
       'POST',
       `/guilds/${dl.guildId}/channels`,
       {
-        name: `📍 ${loc.name}`.slice(0, 100),
+        name: `📍 ${group.name}`.slice(0, 100),
         type: 2,
         parent_id: category.id,
         permission_overwrites: [
@@ -196,7 +197,7 @@ export async function setupChannels(env: Env, room: Room) {
       },
       reason,
     );
-    dl.locVoice[loc.id] = vc.id;
+    for (const id of group.locationIds) dl.locVoice[id] = vc.id;
     dl.created.push(vc.id);
   }
 }
@@ -387,6 +388,12 @@ async function emergencyVoice(env: Env, room: Room, event: Extract<DiscordEvent,
   if (!written?.meta.changes) await restore(saved);
 }
 
+/**
+ * 場所を移動してから、ボイスを移すまで待つ時間。
+ * この間にまた移動した部屋には移さないので、素早く通り抜けた時の入退室の音が減る（画面はすぐ切り替わる）。
+ */
+export const voiceTiming = { settleMs: 2000 };
+
 // 同じ人が A → B → A → B と動いても、最初の B と最後の B を区別する。
 // 版は部屋の保存と同時に記録し、別の人が動いてもこの人の移動は取り消さない。
 type VoiceMember = Member & { voiceRevision?: number };
@@ -449,6 +456,8 @@ async function syncLocationVoice(env: Env, room: Room, move: Move, notInVoice: s
   if (prev) cleanup.add(prev);
   try {
     if (!dest || !(await current())) return;
+    // すでに行き先のボイスにいれば動かさない（同じボイスにまとめた場所どうしの移動や、すぐ戻った時に音を鳴らさない）
+    if ((await voiceChannelOf(env, dl.guildId, user)) === dest) return;
     if (m.role !== 'gm') {
       await dapi(env, 'PUT', `/channels/${dest}/permissions/${user}`, { type: 1, allow: bits(P.VIEW, P.CONNECT, P.SPEAK) }, reason, current);
       cleanup.add(dest);
@@ -549,7 +558,7 @@ export async function processEvents(env: Env, origin: string, room: Room, events
   if (perms) await syncPermissions(env, room).catch((e) => console.warn('[discord] 権限同期に失敗', String(e)));
   if (panel) await updatePanel(env, room, origin);
   if (moves.size && room.d.discord.locVoice) {
-    await new Promise(resolve => setTimeout(resolve, 350));
+    await new Promise(resolve => setTimeout(resolve, voiceTiming.settleMs));
     for (const mv of moves.values()) {
       await syncLocationVoice(env, room, mv, notInVoice).catch(e => console.warn('[discord] 移動先の確認に失敗', String(e)));
     }
