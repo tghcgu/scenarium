@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-const outdir = await mkdtemp(join(tmpdir(), 'nazotaku-tests-'));
+const outdir = await mkdtemp(join(tmpdir(), 'scenarium-tests-'));
 try {
   const files = (await readdir('tests')).filter(name => name.endsWith('.test.ts'));
   if (!files.length) throw Error('テストがありません');

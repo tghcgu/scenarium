@@ -28,7 +28,7 @@ export function PhaseGameWindow({ game, body, act }: { game: Game; body?:string;
     function receive(event:MessageEvent) {
       if (!frame.current || event.source !== frame.current.contentWindow || event.origin !== 'null') return;
       const data = event.data;
-      if (data?.type !== 'nazotaku.finish' || typeof data.result !== 'string' || data.result==='skip' || data.result.length>80) return;
+      if (data?.type !== 'scenarium.finish' || typeof data.result !== 'string' || data.result==='skip' || data.result.length>80) return;
       if (data.score !== undefined && (typeof data.score !== 'number' || !Number.isFinite(data.score))) return;
       void submit(data.result,data.score);
     }
@@ -40,7 +40,7 @@ export function PhaseGameWindow({ game, body, act }: { game: Game; body?:string;
       ref={frame} sandbox="allow-scripts" referrerPolicy="no-referrer"
       src={url?.href} srcDoc={game.source==='html' ? programDocument(game.content ?? '') : undefined}
       title="作品内ゲーム"
-      onLoad={() => { if (game.shared) frame.current?.contentWindow?.postMessage({type:'nazotaku.start',session:game.round},'*'); }}
+      onLoad={() => { if (game.shared) frame.current?.contentWindow?.postMessage({type:'scenarium.start',session:game.round},'*'); }}
     /> : <div className="game-notice">
       <RichText text={body}/>
       {!game.source ? <p>結果を待っています（{game.done} / {game.total}）</p> : <>

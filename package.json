@@ -1,5 +1,5 @@
 {
-  "name": "nazotaku",
+  "name": "scenarium",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -11,10 +11,10 @@
     "test": "node scripts/test.mjs",
     "gen:samples": "node scripts/gen-samples.mjs",
     "build": "vite build",
-    "db:local": "wrangler d1 migrations apply nazotaku-db --local",
+    "db:local": "wrangler d1 migrations apply scenarium-db --local",
     "start": "vite build && npm run db:local && wrangler pages dev dist/client --port 8788",
     "dev": "vite build && npm run db:local && concurrently -k -n pages,vite -c blue,magenta \"wrangler pages dev dist/client --port 8788\" \"vite\"",
-    "deploy": "vite build && wrangler d1 migrations apply nazotaku-db --remote && wrangler pages deploy dist/client --project-name nazotaku --branch main --commit-dirty=true",
+    "deploy": "vite build && wrangler d1 migrations apply scenarium-db --remote && wrangler pages deploy dist/client --project-name scenarium --branch main --commit-dirty=true",
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.functions.json && tsc --noEmit -p tsconfig.tests.json",
     "setup": "node scripts/setup.mjs"
   },

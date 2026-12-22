@@ -2,8 +2,8 @@
 
 **Discordで話しながら、ブラウザで遊ぶ。** マーダーミステリー・ADV・脱出ゲームのシナリオを作り、仲間とオンラインで遊べます。プレイヤーは招待URLから参加できます。
 
-- 本番：https://nazotaku.pages.dev （Cloudflare Pages）
-- URLや保存形式（nazotaku/1）は、以前の名前「謎卓」のときのままです。
+- 本番：https://scenarium.pages.dev （Cloudflare Pages）
+- 以前の名前は「謎卓」です。以前の形式名（nazotaku/1）の作品ファイルも、そのまま読み込めます。
 - このREADMEは作業中のソースに対応します。本番への反映状況は別途確認してください。
 - [初めての卓](docs/start.md) ／ [作品制作ガイド](docs/scenario-guide.md) ／ [AI向けの例](docs/ai.md) ／ [対応状況](docs/roadmap.md)
 
@@ -33,7 +33,7 @@
 
 ## 遊び方
 
-1. https://nazotaku.pages.dev を開いて、Discordでログイン
+1. https://scenarium.pages.dev を開いて、Discordでログイン
 2. シナリオの「部屋を作る」で進行役の有無と言語を選ぶ
 3. 部屋のGMパネル →「Discord」でサーバーと連携（ボイスの自動移動を使う場合）
 4. 部屋の参加URLを仲間に渡す
@@ -128,7 +128,7 @@ npx wrangler login     # 初回だけ
 npm run deploy         # ビルド → D1のマイグレーション → Cloudflare Pages へ公開
 ```
 
-別のCloudflareアカウントに立てる場合は、`npx wrangler d1 create nazotaku-db` と `npx wrangler kv namespace create MEDIA_KV` で作ったIDを `wrangler.toml` に書き、`npx wrangler pages project create nazotaku` でプロジェクトを作ってから `npm run deploy`。秘密の値 `APP_SECRET`（長いランダムな文字列）を `npx wrangler pages secret put APP_SECRET --project-name nazotaku` で登録してください。
+別のCloudflareアカウントに立てる場合は、`npx wrangler d1 create scenarium-db` と `npx wrangler kv namespace create MEDIA_KV` で作ったIDを `wrangler.toml` に書き、`npx wrangler pages project create scenarium` でプロジェクトを作ってから `npm run deploy`。秘密の値 `APP_SECRET`（長いランダムな文字列）を `npx wrangler pages secret put APP_SECRET --project-name scenarium` で登録してください。
 
 ## フォルダ構成
 

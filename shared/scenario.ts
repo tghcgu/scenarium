@@ -2,7 +2,7 @@
 // シナリオ形式（エディターで作り、サーバーで遊ぶデータ）
 // =====================================================================
 
-export const SCENARIO_FORMAT = 'nazotaku/1';
+export const SCENARIO_FORMAT = 'scenarium/1'; // 形式名は検査しないので、以前の 'nazotaku/1' のファイルも読み込める
 
 export type VarValue = boolean | number | string;
 export type Cmp = 'truthy' | 'falsy' | '==' | '!=' | '>' | '>=' | '<' | '<=';

@@ -48,7 +48,7 @@ export async function setupStatus(ctx: Ctx): Promise<Response> {
 async function call<T>(env: Env, token: string, method: string, path: string, body?: unknown): Promise<{ ok: boolean; status: number; data: T }> {
   const res = await fetch(apiBase(env) + path, {
     method,
-    headers: { Authorization: `Bot ${token}`, 'User-Agent': 'DiscordBot (nazotaku, 0.2)', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+    headers: { Authorization: `Bot ${token}`, 'User-Agent': 'DiscordBot (scenarium, 0.2)', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();

@@ -35,7 +35,7 @@ let keyCache: { secret: string; key: CryptoKey } | null = null;
 async function aesKey(env: Env): Promise<CryptoKey> {
   const secret = secretOf(env);
   if (keyCache?.secret === secret) return keyCache.key;
-  const raw = await crypto.subtle.digest('SHA-256', enc.encode(`nazotaku-discord-config\n${secret}`));
+  const raw = await crypto.subtle.digest('SHA-256', enc.encode(`scenarium-discord-config\n${secret}`));
   const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
   keyCache = { secret, key };
   return key;

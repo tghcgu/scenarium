@@ -1,13 +1,13 @@
 # Cloudflare Pages の設定（npm run deploy / npm run start で使われます）
-name = "nazotaku"
+name = "scenarium"
 pages_build_output_dir = "dist/client"
 compatibility_date = "2026-11-20"
 
 # シナリオ・部屋の保存先
 [[d1_databases]]
 binding = "DB"
-database_name = "nazotaku-db"
-database_id = "93575df4-ed92-40ec-8698-01c0a79f95ff"
+database_name = "scenarium-db"
+database_id = "51cb11b8-3744-4344-a9be-850afc323983"
 migrations_dir = "migrations"
 
 # 画像・音声の保存先

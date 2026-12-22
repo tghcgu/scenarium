@@ -11,7 +11,7 @@ const example = `<style>body{background:#19191b;color:#fff;text-align:center;fon
 <button onclick="finish('failure',0)">右</button>
 <script>
 function finish(result,score) {
-  parent.postMessage({type:"nazotaku.finish",result,score},"*");
+  parent.postMessage({type:"scenarium.finish",result,score},"*");
 }
 </script>`;
 
@@ -45,7 +45,7 @@ export function GameSettings({ phase, upd }: { phase:Phase; upd:(fn:(p:Phase)=>v
         }}/></label>
       </>}
       {gameIssues(game).map((message,i) => <div key={i} className="notice notice-warn mt">{message}</div>)}
-      <p>ゲームから結果を返す例　<code>{'parent.postMessage({type:"nazotaku.finish",result:"success",score:1},"*")'}</code></p>
+      <p>ゲームから結果を返す例　<code>{'parent.postMessage({type:"scenarium.finish",result:"success",score:1},"*")'}</code></p>
       {game.results.map((result,i) => <div key={i} className="card mb">
         <div className="row row-nowrap mb"><span>結果名</span>
           <TextInput maxLength={80} value={result.code} onChange={v => change(g => {g.results[i].code=v;},'game.code'+i)}/>
