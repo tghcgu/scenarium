@@ -7,7 +7,7 @@
 > - 新しいPagesプロジェクトの `APP_SECRET` は新しく作った値。旧プロジェクトの値は取り出せないため、Discordの設定（`npm run setup`）は新URLでやり直した
 > - 12-13 に別のセッションが第2・第3段階（投票・盤面・山札・共同制作・観戦・1人用・紹介ページ・使い方・AI向けガイドなど）を実装 → コミット `c887880`。今の機能の一覧は [docs/roadmap.md](roadmap.md)
 > - 場所の「ボイスをまとめる」（同じ名前の場所は1つのボイスチャンネル）と、移動から2秒待ってからボイスを移す変更 → コミット `0604b08`
-> - 本番はまだ `794237b` のまま。デプロイ時は D1 マイグレーション 0002 が必要（`npm run deploy` が自動で当てる）。デプロイはユーザーの許可を取ってから
+> - 2026-12-23 に新URLへデプロイ済み（コミット `67afcf9`、D1 マイグレーション 0002 も適用済み）。Discordの設定は新URLでやり直し済み（アプリは SANGEKI のまま）。旧URL nazotaku.pages.dev には、新URLへ転送するだけの小さなサイトを載せた（`/* https://scenarium.pages.dev/:splat 302`）
 
 ---
 
@@ -20,7 +20,7 @@
 | 本番URL | https://scenarium.pages.dev （2026-12-23 に nazotaku.pages.dev から移転。旧URLは転送） |
 | リポジトリ | https://github.com/tghcgu/scenarium （旧名 nazotaku から改名。**公開**リポジトリ。秘密の値や個人情報を絶対に書かない） |
 | ブランチ | `main` だけ。最新コミット `f5036fd`（台本をPlayFrameに近い書き方にする…） |
-| 本番に出ている版 | **ひとつ前のコミット `794237b`**（最後のデプロイ先 https://c17fdaff.nazotaku.pages.dev ）。`f5036fd` は**まだデプロイしていない**（`npm run deploy` が自動の許可チェックで止まった。ユーザーの許可待ち） |
+| 本番に出ている版 | コミット `67afcf9`（https://scenarium.pages.dev ）。旧URLは転送だけ |
 | 型チェック | `npm run typecheck` は通る |
 | 返事待ちの質問 | 本番にデプロイしてよいか（名前は決定済み） |
 

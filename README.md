@@ -2,7 +2,7 @@
 
 **Discordで話しながら、ブラウザで遊ぶ。** マーダーミステリー・ADV・脱出ゲームのシナリオを作り、仲間とオンラインで遊べます。プレイヤーは招待URLから参加できます。
 
-- 本番：https://scenarium.pages.dev （Cloudflare Pages）
+- 本番：https://scenarium.pages.dev （Cloudflare Pages）。旧URL（nazotaku.pages.dev）からは新しいURLへ転送します
 - 以前の名前は「謎卓」です。以前の形式名（nazotaku/1）の作品ファイルも、そのまま読み込めます。
 - このREADMEは作業中のソースに対応します。本番への反映状況は別途確認してください。
 - [初めての卓](docs/start.md) ／ [作品制作ガイド](docs/scenario-guide.md) ／ [AI向けの例](docs/ai.md) ／ [対応状況](docs/roadmap.md)
