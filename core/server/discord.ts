@@ -7,7 +7,7 @@ import { avatarUrl } from './auth';
 import { apiBase } from './config';
 import type { Env } from './env';
 
-const UA = 'DiscordBot (nazotaku, 0.2)';
+const UA = 'DiscordBot (scenarium, 0.2)';
 
 export class DiscordApiError extends Error {
   constructor(

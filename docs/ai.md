@@ -1,6 +1,6 @@
 # 作品制作のためのAI向けガイド
 
-この文書は {APP_NAME} のシナリオエディターで読める作品を作るための仕様です。ファイル形式は nazotaku/1 です。作品名や人物名、秘密、到達条件を決め、最初に実際に遊べる短い流れを作ると確認しやすくなります。
+この文書は {APP_NAME} のシナリオエディターで読める作品を作るための仕様です。ファイル形式は scenarium/1 です。作品名や人物名、秘密、到達条件を決め、最初に実際に遊べる短い流れを作ると確認しやすくなります。
 
 ## JSONの作り方
 
@@ -21,7 +21,7 @@
 
 ```json
 {
-  "format":"nazotaku/1","id":"sc_letter",
+  "format":"scenarium/1","id":"sc_letter",
   "meta":{"title":"あの日の手紙","playersMin":1,"playersMax":1,"gmMode":"both"},
   "look":{"textUnit":"paragraph","autoSprite":true},
   "characters":[{"id":"c_aki","name":"秋","playable":true,"handout":"机の手紙を書いたのはあなたです。"}],

@@ -136,7 +136,7 @@ try {
     id:'game',name:'鍵の試験',kind:'free',advance:'auto',next:{type:'next'},
     game:{
       source:'html',mode:'each',results:[{code:'ok',actions:[]}],
-      content:`<button onclick="parent.postMessage({type:'nazotaku.finish',result:'ok'},'*')">開錠</button>`
+      content:`<button onclick="parent.postMessage({type:'scenarium.finish',result:'ok'},'*')">開錠</button>`
     },
   },{id:'after',name:'開いた扉',kind:'free',advance:'gm',next:{type:'end'}}];
   const start = await a.request.post(path+'/test',{data:{scenario}});

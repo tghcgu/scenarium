@@ -3,7 +3,8 @@
 この文書だけ読めば、続きの開発を始められるように書いています。上から順に読んでください。
 
 > **2026-12-23 追記（ここが最新。下の本文は 12-12 時点のままで、古い所があります）**
-> - 名前は **SCENARIUM（シナリウム）** に決定。画面の名前は `shared/brand.ts` の `APP_NAME`、ロゴとファビコンの字は `APP_MARK`（頭文字の S）。URL・保存形式 `nazotaku/1`・D1/KV/プロジェクト名・Cookie・localStorage・Discordの `custom_id`・作品内プログラムの `nazotaku.finish` は互換のため変えていない
+> - 名前は **SCENARIUM（シナリウム）** に決定。画面の名前は `shared/brand.ts` の `APP_NAME`、ロゴとファビコンの字は `APP_MARK`（頭文字の S）。続けてURLなども変更：本番は **https://scenarium.pages.dev**（Pagesプロジェクト `scenarium`。旧 nazotaku.pages.dev は新URLへ転送）、GitHub は **tghcgu/scenarium**（旧名は自動で転送）、D1 は **scenarium-db**（旧 `nazotaku-db` は予備として残してある）、KV の名前は `scenarium-assets`（中身・IDは同じ）、保存形式は `scenarium/1`（形式名は検査しないので旧 `nazotaku/1` のファイルも読める）、作品内プログラムの窓口は `scenarium.finish` / `scenarium.start`。Cookie `nz_session`・localStorage の `nz:`・Discordの `custom_id` の `nz:` は画面に出ない略号なのでそのまま
+> - 新しいPagesプロジェクトの `APP_SECRET` は新しく作った値。旧プロジェクトの値は取り出せないため、Discordの設定（`npm run setup`）は新URLでやり直した
 > - 12-13 に別のセッションが第2・第3段階（投票・盤面・山札・共同制作・観戦・1人用・紹介ページ・使い方・AI向けガイドなど）を実装 → コミット `c887880`。今の機能の一覧は [docs/roadmap.md](roadmap.md)
 > - 場所の「ボイスをまとめる」（同じ名前の場所は1つのボイスチャンネル）と、移動から2秒待ってからボイスを移す変更 → コミット `0604b08`
 > - 本番はまだ `794237b` のまま。デプロイ時は D1 マイグレーション 0002 が必要（`npm run deploy` が自動で当てる）。デプロイはユーザーの許可を取ってから
@@ -16,8 +17,8 @@
 |---|---|
 | 何を作っているか | Discord＋Webブラウザだけで遊べる、マーダーミステリー／ADV／脱出ゲームの「シナリオ作成エディター＋オンライン卓」。参考にしているのは PlayFrame（インストール型のアプリ）。その「ブラウザとDiscordだけで完結する版」 |
 | 名前 | **SCENARIUM（シナリウム）**（2026-12-23 決定。以前は仮の名前「謎卓」 → 7章） |
-| 本番URL | https://nazotaku.pages.dev （このURLは名前を変えても**変えない予定**） |
-| リポジトリ | https://github.com/tghcgu/nazotaku （**公開**リポジトリ。秘密の値や個人情報を絶対に書かない） |
+| 本番URL | https://scenarium.pages.dev （2026-12-23 に nazotaku.pages.dev から移転。旧URLは転送） |
+| リポジトリ | https://github.com/tghcgu/scenarium （旧名 nazotaku から改名。**公開**リポジトリ。秘密の値や個人情報を絶対に書かない） |
 | ブランチ | `main` だけ。最新コミット `f5036fd`（台本をPlayFrameに近い書き方にする…） |
 | 本番に出ている版 | **ひとつ前のコミット `794237b`**（最後のデプロイ先 https://c17fdaff.nazotaku.pages.dev ）。`f5036fd` は**まだデプロイしていない**（`npm run deploy` が自動の許可チェックで止まった。ユーザーの許可待ち） |
 | 型チェック | `npm run typecheck` は通る |
@@ -84,7 +85,7 @@
 ### 技術
 - **Cloudflare Pages だけ**（Workers単体や Durable Objects は使わない、とユーザーが明言）。`wrangler pages dev` で本番と同じ環境を手元で動かす
 - Pages Functions：`functions/api/[[path]].ts`（API）、`functions/media/[[path]].ts`（画像・音声）。どちらも中身は `core/server/` を呼ぶだけ
-- D1（binding `DB`、DB名 `nazotaku-db`）：シナリオ・部屋・参加者・設定
+- D1（binding `DB`、DB名 `scenarium-db`。旧 `nazotaku-db` は予備）：シナリオ・部屋・参加者・設定
 - KV（binding `MEDIA_KV`）：画像・音声のファイル
 - 画面：React 19 + Vite 8（root=`client`、出力 `dist/client`）。ルーティングは自前（`client/src/App.tsx`：`/setup`、`/r/:code`、`/edit/:id`、それ以外はトップ）
 - 型：TypeScript 7、検証は zod 4
@@ -210,7 +211,7 @@ docs/roadmap.md          今後の予定（古い。6章の方が新しい）
 - 画面側（Stage.tsx）：auto の立ち絵は出た順に等間隔で並べる。話している人以外は暗く（`<会話>` で指定したキャラは暗くしない）。画像の既定は x=50, y=40, scale=40（%）
 
 ### 3.6 シナリオの形（shared/scenario.ts）
-`format`（'nazotaku/1'。名前を変えても互換のため変えない）/ `meta` / `look`（titleBg, titleBgm, accent, font, textWindow, **textUnit, autoSprite, maxSprites, textSpeed**）/ `assets` / `characters`（**face, reader** を追加）/ `items` / `variables`（perCharacter あり）/ `phases`（kind: script|charSelect|handout|board|explore|vote|free、**triggers** を追加）/ `locations` / `hud` / **`handouts`**（id, name, char, text, atStart）/ **`cutins`**（id, name, style: band|slash|card|center, text, image, se, color, fg, seconds）
+`format`（'scenarium/1'。旧 'nazotaku/1' も読める）/ `meta` / `look`（titleBg, titleBgm, accent, font, textWindow, **textUnit, autoSprite, maxSprites, textSpeed**）/ `assets` / `characters`（**face, reader** を追加）/ `items` / `variables`（perCharacter あり）/ `phases`（kind: script|charSelect|handout|board|explore|vote|free、**triggers** を追加）/ `locations` / `hud` / **`handouts`**（id, name, char, text, atStart）/ **`cutins`**（id, name, style: band|slash|card|center, text, image, se, color, fg, seconds）
 
 - 条件（Condition）：var / has / vote / **ballot** / clicked / visited / at / **mode** / **char** / **hasHo** / and / or / not
 - 処理（Action）：give / take / reveal / set / add / show / goto / next / bgm / se / bg / log / if / timer / move / discord / **handout** / **cutin** / **random**（ダイス・くじ）
@@ -384,7 +385,7 @@ PlayFrameの仕様（ai.txt）にあって、まだ無い物。上から優先�
   - `samples/*/scenario.json`（本文中）→ `npm run gen:samples`
   - `README.md`、`docs/*.md`、`package.json` の description
   - ロゴの判子の字「謎」も新しい名前に合わせるか相談
-  - **変えない物**（互換のため）：URL（nazotaku.pages.dev）、`SCENARIO_FORMAT = 'nazotaku/1'`、Cookie名 `nz_session`、localStorage の `nz:` キー、Discordボタンの `custom_id` の `nz:`、D1/KV/プロジェクト名
+  - 当初は URL・形式名・D1/KV/プロジェクト名・リポジトリ名を変えない予定だったが、ユーザーの指示で全部 scenarium に変更した（冒頭の追記を参照）。Cookie名 `nz_session`、localStorage の `nz:`、Discordボタンの `custom_id` の `nz:` はそのまま
   - メモ（Claudeの記憶ファイル）の名前も更新
 
 ---
