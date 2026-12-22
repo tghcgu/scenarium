@@ -1,13 +1,13 @@
 {
   "format": "nazotaku/1",
   "id": "sample-toshoshitsu",
-  "updatedAt": 1795777644287,
+  "updatedAt": 1797973538511,
   "meta": {
     "title": "放課後の図書室からの脱出",
     "shortTitle": "図書室脱出",
-    "hashtag": "#謎卓サンプル",
+    "hashtag": "#SCENARIUMサンプル",
     "description": "図書委員の仕事を終えて帰ろうとしたら、図書室に閉じ込められてしまった！　最終下校まであと15分。みんなで協力して、扉の暗証番号を見つけ出そう。\n（1〜4人・約15分・協力型の脱出ゲームのサンプル）",
-    "author": "謎卓サンプル",
+    "author": "SCENARIUMサンプル",
     "playersMin": 1,
     "playersMax": 4,
     "durationMin": 15,

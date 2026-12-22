@@ -148,7 +148,7 @@ export async function ensureSamples(env: Env) {
     // 新しいサンプルは追加し、既にあるサンプル（system の持ち物のときだけ）は同梱の最新版に置き換える
     const res = await env.DB.prepare(
       `INSERT INTO scenarios (id, owner_id, owner_name, visibility, summary, data, created_at, updated_at) VALUES (?, ?, ?, 'public', ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET data = excluded.data, summary = excluded.summary, updated_at = excluded.updated_at WHERE scenarios.owner_id = ?`,
+       ON CONFLICT(id) DO UPDATE SET owner_name = excluded.owner_name, data = excluded.data, summary = excluded.summary, updated_at = excluded.updated_at WHERE scenarios.owner_id = ?`,
     )
       .bind(sc.id, SYSTEM_OWNER, APP_NAME + 'サンプル', JSON.stringify(summaryOf(sc)), JSON.stringify(sc), now, now, SYSTEM_OWNER)
       .run();

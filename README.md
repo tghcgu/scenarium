@@ -1,9 +1,9 @@
-# 謎卓（なぞたく）
+# SCENARIUM（シナリウム）
 
 **Discordで話しながら、ブラウザで遊ぶ。** マーダーミステリー・ADV・脱出ゲームのシナリオを作り、仲間とオンラインで遊べます。プレイヤーは招待URLから参加できます。
 
 - 本番：https://nazotaku.pages.dev （Cloudflare Pages）
-- 「謎卓」は仮の名前です。
+- URLや保存形式（nazotaku/1）は、以前の名前「謎卓」のときのままです。
 - このREADMEは作業中のソースに対応します。本番への反映状況は別途確認してください。
 - [初めての卓](docs/start.md) ／ [作品制作ガイド](docs/scenario-guide.md) ／ [AI向けの例](docs/ai.md) ／ [対応状況](docs/roadmap.md)
 

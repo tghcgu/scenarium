@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
-import { APP_NAME } from './shared/brand.ts';
+import { APP_MARK, APP_NAME } from './shared/brand.ts';
 
 function aiText() {
   const read = (name: string) => readFileSync(name, 'utf8').replace(/\r\n/g, '\n');
@@ -21,7 +21,7 @@ export default defineConfig({
   root: 'client',
   plugins: [react(), {
     name: 'scenario-guide',
-    transformIndexHtml: html => html.replace('{APP_NAME}', APP_NAME),
+    transformIndexHtml: html => html.replace('{APP_NAME}', APP_NAME).replace('{APP_MARK}', encodeURIComponent(APP_MARK)),
     configureServer(server) {
       server.middlewares.use('/guide/ai.txt', (_req, res) => {
         res.setHeader('Content-Type', 'text/plain; charset=utf-8');
