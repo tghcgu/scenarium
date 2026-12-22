@@ -1,5 +1,5 @@
 // 最初の設定：Discordのアプリを作って、2つの値を貼るだけ
-import { APP_NAME } from '../../../shared/brand';
+import { APP_MARK, APP_NAME } from '../../../shared/brand';
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { copyText } from '../lib/util';
@@ -178,7 +178,7 @@ export function SetupPage() {
     <div className="join-page">
       <div className="card join-card">
         <div className="row mb">
-          <span className="logo-mark">謎</span>
+          <span className="logo-mark">{APP_MARK}</span>
           <h2 style={{ margin: 0 }}>Discordとつなぐ</h2>
         </div>
         {body}

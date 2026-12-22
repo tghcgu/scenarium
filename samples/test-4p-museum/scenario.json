@@ -1,13 +1,13 @@
 {
   "format": "nazotaku/1",
   "id": "test-4p-museum",
-  "updatedAt": 1795782272082,
+  "updatedAt": 1797973538513,
   "meta": {
     "title": "【テスト】真夜中の美術館",
     "shortTitle": "真夜中の美術館",
-    "hashtag": "#謎卓テスト",
+    "hashtag": "#SCENARIUMテスト",
     "description": "探索と移動をたっぷり試すためのテスト用シナリオ。停電で閉じ込められた真夜中の美術館。11の部屋を行き来して、非常口の暗証番号を探そう。部屋を移動すると、Discordのボイスも自動でその部屋へ。同じ部屋にいる人とだけ話せます。\n（4人用・約30分・協力型・GMなしでも遊べます）",
-    "author": "謎卓テスト",
+    "author": "SCENARIUMテスト",
     "playersMin": 4,
     "playersMax": 4,
     "durationMin": 30,
