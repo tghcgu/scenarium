@@ -75,8 +75,10 @@ try {
   const file = await exporting;
   assert.ok((await file.suggestedFilename()).endsWith('.xlsx'));
   await page.locator('.ed-main textarea').first().fill('Changed title');
+  // 直前の「Changed title」の保存と取り違えないように、読み込んだ文が送られるのを待つ
+  const imported = page.waitForResponse(r => r.request().method()==='PUT' && r.request().postDataJSON()?.translations?.en?.['meta/title']==='Letter translation');
   await page.locator('input[accept=".xlsx"]').setInputFiles({name:'test.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:await readFile(await file.path())});
-  await page.getByText('保存済み',{exact:true}).waitFor();
+  assert.equal((await imported).status(),200);
   assert.equal((await get(a)).translations.en['meta/title'],'Letter translation');
   const rev = (await get(a)).updatedAt;
   const asset = await a.request.post(path+'/assets',{headers:{'if-match':String(rev),'content-type':'application/pdf','x-filename':'guide.pdf'}, data:Buffer.from('%PDF-1.4\n%%EOF')});

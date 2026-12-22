@@ -5,6 +5,7 @@ import type { Act } from '../lib/room';
 import { audio } from '../lib/audio';
 import { cx } from '../lib/util';
 import { RichText } from '../ui/RichText';
+import { CallButton, CallSettings } from './CallUi';
 
 type Controls = { view: PlayView; act: Act };
 
@@ -40,6 +41,7 @@ export function Paused({ view, act }: Controls) {
         <p>{new Date(p.at).toLocaleString('ja-JP')}　{p.by} が停止しました。</p>
         <p>全員の画面とタイマーを止めています。</p>
         {p.kind === 'suspend' && p.expiresAt && <p>同じリンクから、{new Date(p.expiresAt).toLocaleString('ja-JP')} までに{view.room.mode === 'gm' ? 'GM' : 'ホスト'}が再開できます。</p>}
+        {view.call && <div className="call-row"><CallButton view={view} /></div>}
         <PauseControls view={view} act={act} />
         <a href="/" className="btn btn-ghost">トップへ</a>
       </div>
@@ -73,6 +75,7 @@ export function SettingsBody({ view, act }: Controls) {
     <>
       {slider('BGM', audio.bgmVolume, (v) => audio.setBgmVolume(v))}
       {slider('効果音', audio.seVolume, (v) => audio.setSeVolume(v))}
+      <CallSettings view={view} />
       {document.fullscreenEnabled && (
         <button className="btn btn-sm btn-block" onClick={toggleFullscreen}>
           {fullscreen ? '全画面表示をやめる' : '全画面表示'}

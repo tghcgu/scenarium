@@ -234,7 +234,7 @@ export const SYSTEM_LABEL: Record<SystemKind, string> = {
   settings: '設定',
   ready: '準備完了',
   advance: '次へ',
-  voice: 'ボイスに入る',
+  voice: '通話に入る',
   timer: 'タイマー',
   progress: '進み具合',
 };
@@ -243,10 +243,10 @@ export const SYSTEM_HELP: Record<SystemKind, string> = {
   docs: '自分のHO・目標・手に入れた情報や資料を開く',
   chars: 'キャラクターの紹介を開く',
   tutorial: '今の画面で使える操作を図入りで案内します。ボタンの名前は変更できます。説明は自動で切り替わります。',
-  settings: '音量（BGM・効果音）と全画面表示',
+  settings: '音量（BGM・効果音・通話）、ノイズキャンセル、全画面表示',
   ready: '準備完了／取り消し（準備完了で進むフェーズの時だけ出ます）',
   advance: '次へ進む（その人が進められる時だけ出ます。台本の文章はテキスト欄のクリックで進みます）',
-  voice: 'Discordのボイスチャンネルを開く（Discordと連携した部屋だけ出ます）',
+  voice: '通話に入る。入った後は、押すたびにマイクのオン・オフが切り替わります（Discordで話す部屋では、ボイスチャンネルを開きます）',
   timer: '残り時間（タイマーが動いている時だけ出ます）',
   progress: '選んだ場面を横に並べ、今の場面と通過した場面を示します。先の場面も表示するため、ネタバレのない短い名前にしてください。',
 };
@@ -318,14 +318,14 @@ export interface Screen {
 
 export type PhaseKind = 'script' | 'charSelect' | 'handout' | 'board' | 'explore' | 'vote' | 'free';
 
-/** 場所（ADVの部屋）。探索フェーズで自由に行き来でき、Discordでは場所ごとのボイスチャンネルに自動で移動する */
+/** 場所（ADVの部屋）。探索フェーズで自由に行き来でき、通話も同じ場所の人どうしに切り替わる */
 export interface Location {
   id: string;
   name: string;
   description?: string; // 入った時に表示する説明
   screen: Screen; // 背景とボタンなど
-  voice?: boolean; // Discordのボイスチャンネルを作る（既定 true）
-  voiceGroup?: string; // ボイスをまとめる名前。同じ名前の場所は1つのボイスチャンネル「📍 名前」を使い、その中の移動では入退室の音が鳴らない
+  voice?: boolean; // この場所にいる人だけで話す（既定 true。false なら全体の通話のまま）
+  voiceGroup?: string; // 通話をまとめる名前。同じ名前の場所の人どうしは話せる（Discordでは1つのボイスチャンネル「📍 名前」を使い、その中の移動では入退室の音が鳴らない）
   hidden?: boolean; // 移動メニューに出さない（ボタンの「場所へ移動」でだけ行ける）
   capacity?: number;
   allowedCharacterIds?: string[];
@@ -765,6 +765,7 @@ export function defaultHud(): Screen {
   const b = (id: string, sys: SystemKind, x: number, y: number, w: number, h: number, style: ElementStyle = st): ScreenElement => ({ id, type: 'system', sys, label: SYSTEM_LABEL[sys], x, y, w, h, style });
   return {
     elements: [
+      b('hud_voice', 'voice', 46.5, 2, 10.5, 6.5),
       b('hud_timer', 'timer', 58, 2, 11, 6.5, { ...st, size: 3.4 }),
       b('hud_docs', 'docs', 70.5, 2, 8.5, 6.5),
       b('hud_chars', 'chars', 80, 2, 8.5, 6.5),
@@ -779,7 +780,7 @@ export function createLocation(name = '新しい場所'): Location {
   return { id: newId('loc'), name, screen: { elements: [] }, voice: true };
 }
 
-/** 場所のボイスチャンネルの分け方。「ボイスをまとめる」が同じ場所は1つのチャンネルを使う */
+/** 場所ごとの通話の分け方。「通話をまとめる」が同じ場所は1つになる */
 export function locationVoiceGroups(locations: Location[]): { name: string; locationIds: string[] }[] {
   const groups = new Map<string, { name: string; locationIds: string[] }>();
   for (const loc of locations) {

@@ -22,6 +22,7 @@ import type { DisplayOp, ScriptOp, ScriptProgram } from '../../shared/script';
 import { compileCondition, compileScript, isDisplayOp } from '../../shared/script';
 import { makeCutin } from '../../shared/cutin';
 import { findVote, phaseVotes } from '../../shared/voting';
+import { callEvent, type CallState } from './call';
 import { applyRules, ballotError, candidates, choices, commitDrafts, concealed, currentPoll, decide, displayAnswer, electorate, ranked, tally, undoRules, voteState, type Poll } from './votes';
 import type { FxEvent, PauseKind, Role, RoomMode, RoomStatus } from '../../shared/protocol';
 
@@ -205,6 +206,8 @@ export interface RoomData {
   endedAt?: number;
   endingPhase?: string;
   discord?: DiscordLink;
+  /** サイトの中の通話。無ければ通話はDiscord */
+  call?: CallState;
   /** 届け先ごとの一時的な通知（ポップアップ・効果音など）。ブラウザは seq で新しい物だけ受け取る */
   fx?: FxRecord[];
   fxSeq?: number;
@@ -237,7 +240,8 @@ export type DiscordEvent =
   | { type: 'members' }
   | { type: 'reveal'; itemId: string }
   | { type: 'timer' }
-  | { type: 'moved'; moves: { memberId: string; location: string; from?: string }[] };
+  /** placed：フェーズの最初の配置 */
+  | { type: 'moved'; moves: { memberId: string; location: string; from?: string }[]; placed?: boolean };
 
 export type InternalFx = FxEvent | { kind: 'item'; itemId: string; title: string; text?: string };
 
@@ -295,7 +299,7 @@ function cleanName(s: string, fallback = '名無し') {
 
 export function createRoomData(
   sc: Scenario,
-  opts: { code: string; mode: RoomMode; test?: boolean; allowGuests?: boolean },
+  opts: { code: string; mode: RoomMode; test?: boolean; allowGuests?: boolean; call?: boolean },
 ): RoomData {
   const now = Date.now();
   const d: RoomData = {
@@ -324,6 +328,7 @@ export function createRoomData(
     chat: [],
     log: [],
     revealAll: false,
+    call: opts.call ? { at: {} } : undefined,
   };
   resetGameState(d);
   return d;
@@ -373,6 +378,7 @@ function resetGameState(d: RoomData) {
   d.endingPhase = undefined;
   d.status = 'lobby';
   d.pause = undefined;
+  if (d.call) d.call = { at: {} };
 }
 
 function coerce(type: Variable['type'], value: VarValue): VarValue {
@@ -429,6 +435,8 @@ function parseDice(text: string): { expr: string; rolls: number[]; mod: number; 
 export class Room {
   /** 接続中のソケット数（保存しない） */
   online = new Map<string, number>();
+  /** 通話に入っている人（参加者ID → 接続先の番号。保存しない） */
+  callPeers = new Map<string, string>();
   private programs = new Map<string, ScriptProgram>();
   private pendingJump: { phase?: string; next?: boolean } | null = null;
   /** 台本を進めた間に、アイテム・変数などが変わる処理があったか（あれば「戻る」はできない） */
@@ -436,10 +444,19 @@ export class Room {
   /** GMがフェーズを指定して移動した直後は、自動進行を1回止める（キャラ選択などを確認できるように） */
   private suppressAutoOnce = false;
 
+  private hooks: RoomHooks;
   constructor(
     public d: RoomData,
-    private hooks: RoomHooks,
-  ) {}
+    hooks: RoomHooks,
+  ) {
+    this.hooks = {
+      ...hooks,
+      discord: (room, ev) => {
+        callEvent(room, ev);
+        hooks.discord(room, ev);
+      },
+    };
+  }
 
   get id() {
     return this.d.id;
@@ -1931,7 +1948,7 @@ export class Room {
       moved.push({ memberId: m.id, location: dest.id, from: m.location });
       m.location = dest.id;
     }
-    if (moved.length) this.hooks.discord(this, { type: 'moved', moves: moved });
+    if (moved.length) this.hooks.discord(this, { type: 'moved', moves: moved, placed: true });
     for (const mv of moved) {
       const m = this.member(mv.memberId)!;
       if (m.location !== mv.location) continue;

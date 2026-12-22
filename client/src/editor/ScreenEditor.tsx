@@ -253,7 +253,7 @@ export function ScreenEditor({ screen: screenProp, mutate, note, hud, onBackgrou
             </button>
           ))}
           {(sc.locations ?? []).length > 0 && (
-            <button className="btn btn-sm btn-primary" onClick={addMoveButton} title="押すと画面が別の場所に変わり、Discordのボイスも自動で移動するボタン">
+            <button className="btn btn-sm btn-primary" onClick={addMoveButton} title="押すと画面が別の場所に変わり、話せる相手もその場所の人に切り替わるボタン">
               ＋ 場所へ移動するボタン
             </button>
           )}

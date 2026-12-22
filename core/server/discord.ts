@@ -138,22 +138,26 @@ async function post(env: Env, room: Room, payload: string | object) {
 export async function setupChannels(env: Env, room: Room) {
   const dl = room.d.discord;
   if (!dl) throw new GameError('この部屋はDiscordから作られていません（Discordで /game new を使ってください）');
-  if (dl.categoryId) return;
   const sc = room.sc;
   const botId = env.DISCORD_CLIENT_ID!;
   const reason = APP_NAME + 'のセッション';
-  const category = await dapi<{ id: string }>(env, 'POST', `/guilds/${dl.guildId}/channels`, { name: `🔎 ${sc.meta.title}`.slice(0, 100), type: 4 }, reason);
-  dl.categoryId = category.id;
-  dl.created.push(category.id);
-  const text = await dapi<{ id: string }>(
-    env,
-    'POST',
-    `/guilds/${dl.guildId}/channels`,
-    { name: '進行', type: 0, parent_id: category.id, topic: `${APP_NAME}「${sc.meta.title}」の進行チャンネル（部屋コード ${room.d.code}）`.slice(0, 1000) },
-    reason,
-  );
-  dl.textChannelId = text.id;
-  dl.created.push(text.id);
+  if (!dl.categoryId) {
+    const category = await dapi<{ id: string }>(env, 'POST', `/guilds/${dl.guildId}/channels`, { name: `🔎 ${sc.meta.title}`.slice(0, 100), type: 4 }, reason);
+    dl.categoryId = category.id;
+    dl.created.push(category.id);
+    const text = await dapi<{ id: string }>(
+      env,
+      'POST',
+      `/guilds/${dl.guildId}/channels`,
+      { name: '進行', type: 0, parent_id: category.id, topic: `${APP_NAME}「${sc.meta.title}」の進行チャンネル（部屋コード ${room.d.code}）`.slice(0, 1000) },
+      reason,
+    );
+    dl.textChannelId = text.id;
+    dl.created.push(text.id);
+  }
+  // 通話がこのサイトの時は、ボイスチャンネルは要らない（Discordに切り替えたら、あとから足せる）
+  if (room.d.call || dl.mainVoiceId) return;
+  const category = { id: dl.categoryId };
   const main = await dapi<{ id: string }>(env, 'POST', `/guilds/${dl.guildId}/channels`, { name: '🔊 全体', type: 2, parent_id: category.id }, reason);
   dl.mainVoiceId = main.id;
   dl.created.push(main.id);
@@ -177,7 +181,7 @@ export async function setupChannels(env: Env, room: Room) {
     dl.created.push(vc.id);
   }
   // 場所ごとのボイス（画面で場所を移動すると、ここへ自動で移動する）。
-  // 「ボイスをまとめる」が同じ場所は1つのチャンネルを使い、その中の移動では入退室の音を鳴らさない。
+  // 「通話をまとめる」が同じ場所は1つのチャンネルを使い、その中の移動では入退室の音を鳴らさない。
   dl.locVoice ??= {};
   const gms = room.d.members.filter((m) => m.role === 'gm' && m.discordId && !m.virtual);
   for (const group of locationVoiceGroups(sc.locations ?? [])) {
@@ -490,14 +494,17 @@ export async function processEvents(env: Env, origin: string, room: Room, events
   if (!room.d.discord || !env.DISCORD_TOKEN) return { notInVoice };
   let panel = false;
   let perms = false;
+  // 通話がこのサイトの時は、Discordのボイスには触らない
+  const voice = !room.d.call;
   const moves = new Map<string, Move>();
   for (const ev of events) {
     try {
       switch (ev.type) {
         case 'emergency':
-          await emergencyVoice(env, room, ev);
+          if (voice) await emergencyVoice(env, room, ev);
           break;
         case 'moved': {
+          if (!voice) break;
           for (const mv of ev.moves) {
             const first = moves.get(mv.memberId);
             moves.set(mv.memberId, first ? { ...mv, from: first.from } : mv);
@@ -508,24 +515,24 @@ export async function processEvents(env: Env, origin: string, room: Room, events
           const ph = ev.phase;
           const timer = ph.timer ? `（${formatSeconds(ph.timer)}）` : '';
           await post(env, room, `▶ **${ph.name}**${timer}${ph.discord?.message ? `\n${ph.discord.message}` : ''}`);
-          if (ph.discord?.voice && ph.discord.voice !== 'keep') await voiceMove(env, room, ph.discord.voice, 'event').catch(() => {});
-          if (ph.discord?.mute && ph.discord.mute !== 'keep') await setMute(env, room, ph.discord.mute === 'all').catch(() => {});
+          if (voice && ph.discord?.voice && ph.discord.voice !== 'keep') await voiceMove(env, room, ph.discord.voice, 'event').catch(() => {});
+          if (voice && ph.discord?.mute && ph.discord.mute !== 'keep') await setMute(env, room, ph.discord.mute === 'all').catch(() => {});
           panel = true;
           break;
         }
         case 'ended':
           await post(env, room, '🏁 ゲーム終了！おつかれさまでした。');
-          await setMute(env, room, false).catch(() => {});
+          if (voice || room.d.discord.muted.length) await setMute(env, room, false).catch(() => {});
           panel = true;
           break;
         case 'message':
           await post(env, room, ev.text);
           break;
         case 'voice':
-          await voiceMove(env, room, ev.mode, 'event').catch(() => {});
+          if (voice) await voiceMove(env, room, ev.mode, 'event').catch(() => {});
           break;
         case 'mute':
-          await setMute(env, room, ev.on).catch(() => {});
+          if (voice) await setMute(env, room, ev.on).catch(() => {});
           break;
         case 'members':
           panel = true;

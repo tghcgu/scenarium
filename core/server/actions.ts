@@ -1,5 +1,6 @@
 // ブラウザからの操作の形をチェックする
 import { z } from 'zod';
+import type { ClientAction } from '../../shared/protocol';
 
 const Str = z.string().max(200);
 const VarValue = z.union([z.boolean(), z.number(), z.string().max(2000)]);
@@ -19,6 +20,7 @@ export const ActionZ = z.discriminatedUnion('t', [
   z.object({ t: z.literal('click'), element: Str, hud: z.boolean().optional(), confirmId: Str.optional(),
     draw: z.object({ ticket: Str, charId: Str }).optional() }),
   z.object({ t: z.literal('board.move'), screen: Str, element: Str, x: z.number().min(0).max(100), y: z.number().min(0).max(100) }),
+  z.object({ t: z.literal('move'), location: Str }),
   z.object({ t: z.literal('answer'), element: Str, text: z.string().max(200), hud: z.boolean().optional() }),
   z.object({ t: z.literal('item.reveal'), item: Str }),
   z.object({ t: z.literal('item.spotlight'), item: Str }),
@@ -51,7 +53,13 @@ export const ActionZ = z.discriminatedUnion('t', [
   z.object({ t: z.literal('gm.restart') }),
   z.object({ t: z.literal('gm.discord'), op: z.enum(['voice-main', 'voice-private', 'mute', 'unmute', 'setup', 'cleanup']) }),
   z.object({ t: z.literal('gm.discordLink'), guildId: Str, channelId: Str.optional(), channels: z.boolean().optional() }),
+  z.object({ t: z.literal('gm.call'), op: z.enum(['main', 'private', 'auto', 'mute', 'unmute', 'site', 'discord']) }),
+  z.object({ t: z.literal('call.listen'), to: Str.nullable() }),
   z.object({ t: z.literal('gm.settings'), allowGuests: z.boolean().optional() }),
   z.object({ t: z.literal('gm.fire'), trigger: Str }),
   z.object({ t: z.literal('gm.handout'), handout: Str, to: Str }),
 ]);
+
+// 操作を足した時に、ここへの登録を忘れると型の検査で止まる
+type Unlisted = Exclude<ClientAction['t'], z.infer<typeof ActionZ>['t']>;
+export const allActionsListed: [Unlisted] extends [never] ? true : Unlisted = true;

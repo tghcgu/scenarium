@@ -293,10 +293,31 @@ export interface VarV {
   values?: Record<string, VarValue>;
 }
 
+export type CallKind = 'main' | 'private' | 'place' | 'talk';
+export type CallOp = 'main' | 'private' | 'auto' | 'mute' | 'unmute' | 'site' | 'discord';
+
+/** サイトの中の通話。自分と同じ所（here）にいる人とだけ話せる */
+export interface CallV {
+  kind: CallKind;
+  name: string;
+  /** 進行役にミュートされている */
+  muted: boolean;
+  /** 通話に入っている人 */
+  members: { id: string; peer: string; here: boolean }[];
+}
+
+export interface GmCallV {
+  /** 自分で選んだグループ。null は画面に合わせている */
+  at: string | null;
+  muted: boolean;
+  groups: { key: string; kind: CallKind; name: string; members: string[] }[];
+}
+
 export interface DiscordV {
   linked: boolean;
   guildName?: string;
   channels: boolean;
+  voice?: boolean; // ボイスチャンネルを作ってある
   botReady: boolean;
   mainVoiceUrl?: string; // Discordの全体ボイスチャンネルを開くリンク
   locVoice?: boolean; // 場所ごとのボイスがある
@@ -394,6 +415,8 @@ export interface PlayView {
   canAdvance: boolean;
   advanceLabel?: string;
   bgm: { id: string; url: string; settings?: import('./scenario').AudioSettings } | null;
+  /** 無ければ、この部屋の通話はDiscord */
+  call?: CallV;
   chat: ChatV[];
   log: LogV[];
   gm?: {
@@ -405,6 +428,7 @@ export interface PlayView {
     triggers: { id: string; name: string; when: 'elapsed' | 'remaining' | 'cue'; seconds?: number; fired: boolean }[];
     /** HO（配った相手） */
     hos: { id: string; name: string; to: string[] | 'all' | null }[];
+    call?: GmCallV;
   };
 }
 
@@ -455,6 +479,8 @@ export type ClientAction =
   | { t: 'gm.end' }
   | { t: 'gm.restart' }
   | { t: 'gm.discord'; op: 'voice-main' | 'voice-private' | 'mute' | 'unmute' | 'setup' | 'cleanup' }
+  | { t: 'gm.call'; op: CallOp }
+  | { t: 'call.listen'; to: string | null }
   | { t: 'gm.settings'; allowGuests?: boolean }
   | { t: 'gm.discordLink'; guildId: string; channelId?: string; channels?: boolean }
   | { t: 'gm.fire'; trigger: string }

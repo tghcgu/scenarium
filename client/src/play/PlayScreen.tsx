@@ -8,6 +8,7 @@ import type { Act, ConnStatus, PopupFx, RoomHandle } from '../lib/room';
 import { cx, fmtTime } from '../lib/util';
 import { Modal } from '../ui/Modal';
 import { RichText } from '../ui/RichText';
+import { CallPrompt } from './CallUi';
 import { GmPanel } from './GmPanel';
 import { HudLayer, PANEL_TITLE, type PanelKind } from './Hud';
 import { MultiView } from './MultiView';
@@ -256,6 +257,7 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
   );
   const modals = (
     <>
+      <CallPrompt view={view} />
       {panel && (
         <Modal open onClose={() => setPanel(null)} title={PANEL_TITLE[panel]} size={panel === 'settings' ? 'sm' : 'md'}>
           <div className="panel-modal">

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import type { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
 import { createRoomData, Room, type RoomData } from '../core/engine/room';
 import { setupChannels, voiceMove, voiceTiming } from '../core/server/discord';
 import type { Ctx, Env } from '../core/server/env';
 import { RoomContext, withRoom } from '../core/server/rooms';
 import { createPhase, createScenario } from '../shared/scenario';
+import { openDb } from './d1';
 
 // 本番は2秒待つ。テストでは短くして、連続移動の扱いだけを確かめる。
 voiceTiming.settleMs = 300;
@@ -14,9 +14,7 @@ const VOICE_STATE = 'GET /guilds/guild/voice-states/u1';
 
 // D1に送るSQLも含めて検証する。Discordの通信はすべてローカルで置き換える。
 function setup(t: TestContext, respond?: (call: string, db: DatabaseSync) => Response | void) {
-  const db = new DatabaseSync(':memory:');
-  t.after(() => db.close());
-  db.exec(readFileSync('migrations/0001_init.sql', 'utf8'));
+  const { db, DB } = openDb(t);
   const sc = createScenario('sample', '試験', 'blank');
   sc.locations = ['a', 'b', 'c', 'quiet'].map(id => ({ id, name: id, screen: { elements: [] }, voice: id !== 'quiet' }));
   sc.phases = [{ ...createPhase('explore'), advance: 'gm', explore: { locations: [], menu: true, showOthers: true } }];
@@ -43,20 +41,7 @@ function setup(t: TestContext, respond?: (call: string, db: DatabaseSync) => Res
     waitUntil: (p: Promise<unknown>) => tasks.push(p),
     env: {
       DEV_LOGIN: '1', DISCORD_API_BASE: 'http://127.0.0.1:1', DISCORD_TOKEN: 'mock', DISCORD_CLIENT_ID: 'mock', DISCORD_PUBLIC_KEY: 'mock',
-      DB: {
-        prepare(sql: string) {
-          const stmt = db.prepare(sql);
-          return {
-            bind(...args: SQLInputValue[]) {
-              return {
-                first: async () => stmt.get(...args),
-                all: async () => ({ results: stmt.all(...args) }),
-                run: async () => ({ meta: stmt.run(...args) }),
-              };
-            },
-          };
-        },
-      },
+      DB,
     },
   } as unknown as Ctx;
   const move = (index: number, ...locations: string[]) => withRoom(ctx, 'ABCD', r => {

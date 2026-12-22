@@ -7,6 +7,7 @@ import type { DiscordEvent, DiscordLink, InternalFx, Member, RoomData, RoomHooks
 import { createRoomData, GameError, Room } from '../engine/room';
 import { buildView, itemView } from '../engine/view';
 import { ActionZ } from './actions';
+import { bump, CALL_MS, type CallPoll, CallZ, joinCall, leaveCall, pollQueries, pollResult, sendSignal, wasAway } from './call';
 import { discordBotReady, loginAs, type User } from './auth';
 import * as bot from './discord';
 import type { Ctx, Env } from './env';
@@ -132,6 +133,8 @@ export async function createRoom(
     host: User;
     test?: boolean;
     allowGuests?: boolean;
+    /** 通話をこのサイトの中で行う */
+    call?: boolean;
     discord?: DiscordLink;
     startPhase?: string;
     line?: number;
@@ -141,7 +144,7 @@ export async function createRoom(
   const rc = new RoomContext(await mediaMap(env, opts.sc));
   for (let attempt = 0; attempt < 8; attempt++) {
     const code = randomCode();
-    const data = createRoomData(opts.sc, { code, mode: opts.mode, test: opts.test, allowGuests: opts.allowGuests });
+    const data = createRoomData(opts.sc, { code, mode: opts.mode, test: opts.test, allowGuests: opts.allowGuests, call: opts.call });
     data.fx = [];
     data.fxSeq = 0;
     if (opts.discord) data.discord = opts.discord;
@@ -199,6 +202,7 @@ async function cleanupOldRooms(ctx: Ctx) {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM rooms WHERE (status != 'playing' AND updated_at < ?) OR (test = 1 AND updated_at < ?)").bind(now - 14 * 86400_000, now - 86400_000),
     env.DB.prepare('DELETE FROM room_members WHERE code NOT IN (SELECT code FROM rooms)'),
+    env.DB.prepare('DELETE FROM call_signals WHERE at < ?').bind(now - 60_000),
   ]);
 }
 
@@ -306,7 +310,11 @@ export async function roomAddPlayer(ctx: Ctx, code: string, user: User, discordI
 
 async function addMembership(env: Env, code: string, user: User, role: string) {
   const now = Date.now();
-  await env.DB.prepare('INSERT OR REPLACE INTO room_members (code, user_id, role, joined_at, last_seen) VALUES (?, ?, ?, ?, ?)').bind(code, user.id, role, now, now).run();
+  // 通話に入ったまま別のタブから入り直しても、通話は切らない
+  await env.DB.prepare(`
+    INSERT INTO room_members (code, user_id, role, joined_at, last_seen) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT (code, user_id) DO UPDATE SET role = excluded.role, joined_at = excluded.joined_at, last_seen = excluded.last_seen
+  `).bind(code, user.id, role, now, now).run();
 }
 
 export async function roomInfo(ctx: Ctx, code: string, user: User) {
@@ -390,21 +398,25 @@ export async function findRoomByChannel(env: Env, guildId: string, channelId: st
 
 // ---------------------------------------------------------------- 表示（ポーリング）
 async function fillPresence(env: Env, code: string, room: Room, selfId: string) {
-  const { results } = await env.DB.prepare('SELECT user_id, last_seen FROM room_members WHERE code = ?').bind(code).all<{ user_id: string; last_seen: number | null }>();
+  const { results } = await env.DB.prepare('SELECT user_id, last_seen, call_peer, call_seen FROM room_members WHERE code = ?')
+    .bind(code).all<{ user_id: string; last_seen: number | null; call_peer: string | null; call_seen: number | null }>();
   const now = Date.now();
-  const seen = new Map(results.map((r) => [r.user_id, r.last_seen ?? 0]));
+  const rows = new Map(results.map((r) => [r.user_id, r]));
   room.online.clear();
+  room.callPeers.clear();
   for (const m of room.d.members) {
     if (!m.discordId) continue;
-    if (m.discordId === selfId || now - (seen.get(m.discordId) ?? 0) < ONLINE_MS) room.online.set(m.id, 1);
+    const row = rows.get(m.discordId);
+    if (m.discordId === selfId || now - (row?.last_seen ?? 0) < ONLINE_MS) room.online.set(m.id, 1);
+    if (row?.call_peer && now - (row.call_seen ?? 0) < CALL_MS) room.callPeers.set(m.id, row.call_peer);
   }
 }
 
-async function touch(env: Env, code: string, userId: string) {
-  const now = Date.now();
-  await env.DB.prepare('UPDATE room_members SET last_seen = ? WHERE code = ? AND user_id = ? AND (last_seen IS NULL OR last_seen < ?)')
-    .bind(now, code, userId, now - TOUCH_MS)
-    .run();
+async function touch(env: Env, code: string, userId: string, peer = '') {
+  await env.DB.prepare(`
+    UPDATE room_members SET last_seen = ?1, call_seen = CASE WHEN call_peer = ?2 THEN ?1 ELSE call_seen END
+    WHERE code = ?3 AND user_id = ?4 AND (last_seen IS NULL OR last_seen < ?1 - ?5)
+  `).bind(Date.now(), peer, code, userId, TOUCH_MS).run();
 }
 
 function fxFor(room: Room, viewer: Member, self: Member, tester: Member | undefined, since: number): { seq: number; fx: FxEvent }[] {
@@ -443,12 +455,18 @@ export async function watchLink(ctx: Ctx, code: string, user: User) {
   return json({ key: await watchKey(ctx.env, room) });
 }
 
-export async function roomState(ctx: Ctx, code: string, user: User | null, q: { v: number; fx: number; as?: string }) {
+export async function roomState(ctx: Ctx, code: string, user: User | null, q: { v: number; fx: number; as?: string; call?: CallPoll }) {
   const env = ctx.env;
   if (!/^[A-Z0-9]{4,8}$/.test(code)) throw new HttpError(404, '部屋が見つかりません', 'not_found');
-  const head = await env.DB.prepare('SELECT version, next_tick, fx_seq FROM rooms WHERE code = ?').bind(code).first<{ version: number; next_tick: number | null; fx_seq: number }>();
+  const poll = user ? q.call : undefined;
+  const [{ results: [head] }, ...rows] = await env.DB.batch<{ version: number; next_tick: number | null; fx_seq: number }>([
+    env.DB.prepare('SELECT version, next_tick, fx_seq FROM rooms WHERE code = ?').bind(code),
+    ...(poll ? pollQueries(ctx, code, user!.id, poll) : []),
+  ]);
   if (!head) throw new HttpError(404, '部屋が見つかりません', 'not_found');
-  if (user) ctx.waitUntil(touch(env, code, user.id));
+  const call = poll && pollResult(ctx, poll, rows);
+  const back = !!poll && wasAway(rows);
+  if (user) ctx.waitUntil(touch(env, code, user.id, poll?.peer).then(() => (back ? bump(env, code).run() : undefined)));
   let loaded: Loaded | null = null;
   if (!user) {
     loaded = await load(env, code);
@@ -458,7 +476,7 @@ export async function roomState(ctx: Ctx, code: string, user: User | null, q: { 
   if (head.next_tick && head.next_tick <= Date.now()) {
     loaded = await withRoom(ctx, code, (room) => room.tick(Date.now()));
   } else if (q.v === head.version && q.fx >= head.fx_seq) {
-    return json({ changed: false, version: head.version });
+    return json({ changed: false, version: head.version, call });
   }
   loaded ??= await load(env, code);
   if (!user) {
@@ -479,7 +497,23 @@ export async function roomState(ctx: Ctx, code: string, user: User | null, q: { 
     for (const el of [...view.hud, ...(view.screen?.elements ?? [])]) if (el.type !== 'system') el.clickable = false;
     return json({ changed: true, version: loaded.version, view, fx: fxFor(room, observer, observer, undefined, q.fx), fxSeq: room.d.fxSeq ?? 0 });
   }
-  return json(await viewPayload(env, code, loaded, user, q.as, q.fx));
+  return json({ ...(await viewPayload(env, code, loaded, user, q.as, q.fx)), call });
+}
+
+/** サイトの中の通話に入る・抜ける・つなぐための合図を送る */
+export async function roomCall(ctx: Ctx, code: string, user: User, body: unknown) {
+  const parsed = CallZ.safeParse(body);
+  if (!parsed.success) throw new HttpError(400, '不正な操作です');
+  const a = parsed.data;
+  if (a.op === 'signal') return json({ ok: await sendSignal(ctx, code, user.id, a) });
+  if (a.op === 'leave') {
+    await leaveCall(ctx, code, user.id, a.peer);
+    return json({ ok: true });
+  }
+  const { room } = await load(ctx.env, code);
+  if (!selfOf(room, user)) throw new HttpError(403, 'この部屋のメンバーではありません', 'not_member');
+  if (!room.d.call) throw new HttpError(409, 'この部屋の通話はDiscordです');
+  return json(await joinCall(ctx, code, user.id));
 }
 
 // ---------------------------------------------------------------- 操作
@@ -512,6 +546,12 @@ async function dispatch(ctx: Ctx, room: Room, rc: RoomContext, user: User, as: s
     }
     case 'gm.discordLink':
       return;
+    case 'gm.call': {
+      const message = playAction(room, self, as, a);
+      // Discordでミュートしたまま切り替えると、その人は別の通話でも話せなくなる
+      if (a.op === 'site' && room.d.discord?.muted.length && discordBotReady(env)) await bot.setMute(env, room, false);
+      return message;
+    }
     default:
       return playAction(room, self, as, a);
   }
@@ -547,12 +587,13 @@ async function discordStructural(ctx: Ctx, code: string, user: User, a: Extract<
       const panel = await bot.postMessage(env, panelChannel, bot.panelPayload(l.room, origin)).catch(() => null);
       if (panel) l.room.d.discord.panelMessageId = panel.id;
     }
-    message = create ? `「${guild.name}」に、専用のカテゴリー・進行チャンネル・ボイス（全体・キャラ別・場所別）を用意しました` : `「${guild.name}」と連携しました`;
+    const made = l.room.d.call ? '専用のカテゴリーと進行チャンネル' : '専用のカテゴリー・進行チャンネル・ボイス（全体・キャラ別・場所別）';
+    message = create ? `「${guild.name}」に、${made}を用意しました` : `「${guild.name}」と連携しました`;
   } else if (a.op === 'setup') {
     if (!l.room.d.discord) throw new GameError('先にDiscordのサーバーと連携してください');
     const perms = await bot.memberPermissions(env, l.room.d.discord.guildId, user.id).catch(() => 0n);
     if (!bot.canManageChannels(perms)) throw new GameError('チャンネルを作るには、そのサーバーで「チャンネルの管理」権限が必要です');
-    if (l.room.d.discord.categoryId) return 'すでに作成済みです';
+    if (l.room.d.discord.categoryId && (l.room.d.call || l.room.d.discord.mainVoiceId)) return 'すでに作成済みです';
     await bot.setupChannels(env, l.room);
     message = 'カテゴリーとチャンネルを作成しました';
   } else {

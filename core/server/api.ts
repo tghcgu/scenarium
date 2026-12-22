@@ -239,7 +239,7 @@ route('GET', '/api/rooms', async (ctx) => {
 
 route('POST', '/api/rooms', async (ctx) => {
   const user = await requireUser(ctx);
-  const body = await readJson<{ scenarioId?: string; mode?: string; guildId?: string; language?: string; key?:string }>(ctx.request);
+  const body = await readJson<{ scenarioId?: string; mode?: string; guildId?: string; language?: string; key?:string; call?: string }>(ctx.request);
   const row = await S.getRow(ctx.env, String(body.scenarioId ?? ''), user.id);
   if (!S.canPlay(user, row)) throw new HttpError(403, 'このシナリオは遊べません（非公開です）');
   const sc = localizeScenario(S.parseScenario(row), body.language);
@@ -251,7 +251,7 @@ route('POST', '/api/rooms', async (ctx) => {
   }
   if (mode === 'gm' && sc.meta.gmMode === 'gmless') throw new HttpError(400,'このシナリオはGMレス専用です');
   if (mode === 'gmless' && sc.meta.gmMode === 'gm') throw new HttpError(400, 'このシナリオはGMが必要です');
-  const { code } = await R.createRoom(ctx, { sc, scenarioId: row.id, mode, host: user, allowGuests: true });
+  const { code } = await R.createRoom(ctx, { sc, scenarioId: row.id, mode, host: user, allowGuests: true, call: body.call === 'site' });
   // 卓の準備：Discordのチャンネル（専用カテゴリー・進行・ボイス）を全部用意する
   let discord: string | undefined;
   let discordError: string | undefined;
@@ -285,8 +285,14 @@ route('GET', '/api/rooms/:code/watch', async (ctx, p) => {
 route('GET', '/api/rooms/:code/state', async (ctx, p) => {
   const user = await requirePlayer(ctx);
   const q = new URL(ctx.request.url).searchParams;
-  return R.roomState(ctx, p.code.toUpperCase(), user, { v: Number(q.get('v') ?? -1), fx: Number(q.get('fx') ?? -1), as: q.get('as') ?? undefined });
+  const peer = q.get('call');
+  return R.roomState(ctx, p.code.toUpperCase(), user, {
+    v: Number(q.get('v') ?? -1), fx: Number(q.get('fx') ?? -1), as: q.get('as') ?? undefined,
+    call: peer ? { peer, seen: Number(q.get('sig')) || 0, ack: q.has('ack') } : undefined,
+  });
 });
+
+route('POST', '/api/rooms/:code/call', async (ctx, p) => R.roomCall(ctx, p.code.toUpperCase(), await requirePlayer(ctx), await readJson(ctx.request)));
 
 route('POST', '/api/rooms/:code/act', async (ctx, p) => {
   const user = await requirePlayer(ctx);

@@ -81,8 +81,8 @@ export function tutorialSteps(view: PlayView, hud: ElementV[]): TutorialStep[] {
   tips('docs', 'book', '受け取った資料を確認します。カードを押すと詳しい内容を読めます。');
   tips('chars', 'select', '登場人物の紹介を読み返せます。');
   tips('timer', 'clock', '残り時間が表示されます。遊び方を読んでいる間も時間は進みます。');
-  tips('voice', 'sound', 'Discordのボイスチャンネルを開きます。');
-  tips('settings', 'sound', '音楽や効果音の音量を調整できます。');
+  tips('voice', 'sound', view.call ? '押すと通話に入ります。入った後は、押すたびに自分のマイクのオン・オフが切り替わります。' : 'Discordのボイスチャンネルを開きます。');
+  tips('settings', 'sound', view.call ? '音楽・効果音・通話の音量と、自分の声のノイズキャンセルを変えられます。' : '音楽や効果音の音量を調整できます。');
   if (!steps.length) add('read', '画面を確認する', '今は案内できる操作がありません。場面が変わったら、もう一度ここを開いてください。');
   return steps;
 }

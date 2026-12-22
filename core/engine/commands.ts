@@ -1,5 +1,6 @@
 // オンラインと1人用で同じ操作・権限判定を使う。Discordとユーザー管理はサーバー専用。
 import type { ClientAction } from '../../shared/protocol';
+import { gmCall, listenTo } from './call';
 import { GameError, type Member, type Room } from './room';
 
 export type GameAction = Exclude<ClientAction, { t: 'voice' | 'gm.discord' | 'gm.discordLink' | 'gm.kick' }>;
@@ -65,6 +66,10 @@ function perform(room: Room, self: Member, actor: Member, tester: boolean, a: Ga
       return room.setNotes(actor, a.text);
     case 'rename':
       return room.rename(self, a.name);
+    case 'gm.call':
+      return gmCall(room, self, a.op);
+    case 'call.listen':
+      return listenTo(room, self, a.to);
     case 'gm.start':
       return room.start(self, a.force);
     case 'gm.next':

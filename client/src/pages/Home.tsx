@@ -165,7 +165,7 @@ export function Home() {
         <Logo />
         <a href="/guide">使い方</a>
         <a href="/about">紹介</a>
-        <div className="home-tagline grow">Discordで話しながら、ブラウザで遊ぶ。マダミス・ADV・脱出ゲームの卓ツール</div>
+        <div className="home-tagline grow">話すのも遊ぶのも、ブラウザだけ。マダミス・ADV・脱出ゲームの卓ツール</div>
         <UserChip />
       </div>
       <div className="home-grid">
@@ -245,10 +245,9 @@ export function Home() {
           <div className="card side-card">
             <div className="section-title">遊び方</div>
             <ol className="steps">
-              <li>Discordのボイスチャンネルに集まる</li>
-              <li>シナリオの「部屋を作る」</li>
-              <li>GMパネルからDiscordのサーバーと連携（ボイスの自動移動を使う場合）</li>
+              <li>シナリオの「部屋を作る」（通話は、このサイトかDiscordを選べます）</li>
               <li>仲間に参加URLを送る。通常の部屋はゲストでも参加できます</li>
+              <li>部屋に入ったら「通話に入る」を押す</li>
               <li>あとは画面のクリックだけで進みます</li>
             </ol>
           </div>
@@ -299,10 +298,11 @@ function CreateRoomModal({ sc, onClose }: { sc: ScenarioListItem; onClose: () =>
   const [language, setLanguage] = useState('');
   const [mode, setMode] = useState<'gm' | 'gmless'>(sc.gmMode === 'gm' || (canGm && sc.gmMode !== 'gmless') ? 'gm' : 'gmless');
   const [busy, setBusy] = useState(false);
-  // 卓の準備：Discordにボイスチャンネルなどを全部用意する（Botが入っていて、管理できるサーバーがある時）
+  const [talk, setTalk] = useState<'site' | 'discord'>('site');
+  // 卓の準備：Discordに進行チャンネルやボイスを用意する（Botが入っていて、管理できるサーバーがある時）
   const [guilds, setGuilds] = useState<{ id: string; name: string }[] | null>(me.discord.botReady ? null : []);
   const [guild, setGuild] = useState('');
-  const [prepare, setPrepare] = useState(true);
+  const [prepare, setPrepare] = useState(false);
   useEffect(() => {
     if (!me.discord.botReady) return;
     api<{ id: string; name: string }[]>('GET', '/api/discord/guilds')
@@ -315,7 +315,7 @@ function CreateRoomModal({ sc, onClose }: { sc: ScenarioListItem; onClose: () =>
   const submit = async () => {
     setBusy(true);
     try {
-      const r = await api<{ code: string; discordError?: string }>('POST', '/api/rooms', { scenarioId: sc.id, mode, language, key:key.trim(), guildId: prepare && guild ? guild : undefined });
+      const r = await api<{ code: string; discordError?: string }>('POST', '/api/rooms', { scenarioId: sc.id, mode, language, key:key.trim(), call: talk, guildId: prepare && guild ? guild : undefined });
       if (r.discordError) alert(`部屋はできましたが、Discordの準備に失敗しました：${r.discordError}\n（部屋の中から、もう一度用意できます）`);
       location.href = `/r/${r.code}`;
     } catch (e) {
@@ -357,13 +357,22 @@ function CreateRoomModal({ sc, onClose }: { sc: ScenarioListItem; onClose: () =>
         </label>
         {!canGm && <div className="field-help">{sc.gmMode === 'gmless' ? 'この作品はGMレス専用です。' : 'GMはすべての秘密を見られるため、この作品では制作者だけがGMを担当できます。'}</div>}
         {sc.gmMode === 'gm' && !canGm && <div className="field-help">このシナリオはGMが必要なため、作者に部屋を作ってもらってください。</div>}
+        <div className="field-label mt mb">通話</div>
+        <label className="check">
+          <input type="radio" checked={talk === 'site'} onChange={() => { setTalk('site'); setPrepare(false); }} />
+          このサイトで話す（部屋の画面だけで話せます。場所を移動すると、話せる相手も切り替わります）
+        </label>
+        <label className="check">
+          <input type="radio" checked={talk === 'discord'} onChange={() => { setTalk('discord'); setPrepare(true); }} />
+          Discordで話す
+        </label>
         {guilds === null ? (
           <div className="small muted mt">Discordのサーバーを確認しています…</div>
         ) : guilds.length > 0 ? (
           <div className="mt">
             <label className="check">
               <input type="checkbox" checked={prepare} onChange={(e) => setPrepare(e.target.checked)} />
-              Discordにボイスチャンネルなどを用意する
+              {talk === 'site' ? 'Discordに進行チャンネルと参加の案内も用意する' : 'Discordにボイスチャンネルなどを用意する'}
             </label>
             {prepare && guilds.length > 1 && (
               <select className="select select-sm mt-sm" value={guild} onChange={(e) => setGuild(e.target.value)}>
@@ -376,11 +385,11 @@ function CreateRoomModal({ sc, onClose }: { sc: ScenarioListItem; onClose: () =>
             )}
             {prepare && (
               <div className="field-help mt-sm">
-                「{guilds.find((g) => g.id === guild)?.name}」に、専用のカテゴリー・進行チャンネル・ボイス（全体・キャラ別・場所別）を作り、参加の案内を出します。
+                「{guilds.find((g) => g.id === guild)?.name}」に、専用のカテゴリー・進行チャンネル{talk === 'discord' && '・ボイス（全体・キャラ別・場所別）'}を作り、参加の案内を出します。
               </div>
             )}
           </div>
-        ) : me.discord.botReady ? (
+        ) : me.discord.botReady && talk === 'discord' ? (
           <div className="field-help mt">Botが入っていて、あなたが管理しているDiscordサーバーがないため、ボイスチャンネルは用意しません。</div>
         ) : null}
       </div>

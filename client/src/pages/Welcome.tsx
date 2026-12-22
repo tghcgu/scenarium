@@ -43,7 +43,7 @@ export function Welcome({ children }: { children?: ReactNode }) {
         <div>
           <div className="pub-label">MURDER MYSTERY　/　ADV　/　ESCAPE</div>
           <h1>物語をつくる。<br/>仲間と演じる。</h1>
-          <p>Discordで話しながら、ブラウザで遊べるオンライン卓。<br/>台本や手がかりを用意して、友だちをURLで招待しよう。</p>
+          <p>ブラウザだけで、話しながら遊べるオンライン卓。<br/>台本や手がかりを用意して、友だちをURLで招待しよう。</p>
           <form className="room-form" onSubmit={e => {e.preventDefault(); if (code.trim()) location.assign('/r/' + encodeURIComponent(code.trim().toUpperCase()));}}>
             <input className="input" aria-label="部屋コード" placeholder="部屋コード" maxLength={8} required pattern="[a-zA-Z0-9]+" value={code} onChange={e => setCode(e.target.value.normalize('NFKC').toUpperCase().trim())}/>
             <button className="btn btn-primary">部屋に参加</button>
@@ -56,7 +56,7 @@ export function Welcome({ children }: { children?: ReactNode }) {
         {[
           ['作る', '登場人物を決め、台本にセリフと演出を書き込みます。地図の上には、調べられる場所も置けます。', '/guide#author'],
           ['試す', 'ひとりで全員の視点を切り替えながら、配られる秘密や投票後の分岐を確かめられます。', '/guide#test'],
-          ['遊ぶ', '進行役を立てるか、全員で推理に参加するか。通話の移動もDiscordのBotに任せられます。', '/guide#start'],
+          ['遊ぶ', '進行役を立てるか、全員で推理に参加するか。場所を移動すると、話せる相手も切り替わります。', '/guide#start'],
         ].map(([title,text,link],i) => <a key={title} href={link}><span className="pub-label">0{i+1}</span><h2>{title}　<span>↗</span></h2><p>{text}</p></a>)}
       </div>
     </main>
