@@ -1,0 +1,41 @@
+.call-box {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  margin: 12px 0;
+}
+.call-box .settings-row { grid-template-columns: 60px 1fr 34px; }
+.call-levels {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin: 6px 0;
+}
+.call-levels .btn { padding-inline: 0; }
+.call-meter {
+  height: 4px;
+  background: var(--surface3);
+  margin: 6px 0 10px;
+}
+.call-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.call-person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  padding: 3px 0;
+}
+.call-person .dot { flex-shrink: 0; }
+.call-group {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 12.5px;
+}
+.call-group .btn { flex-shrink: 0; }
+.join-card .call-row { margin: 12px 0; }

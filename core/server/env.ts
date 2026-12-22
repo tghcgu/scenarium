@@ -9,6 +9,9 @@ export interface Env {
   DISCORD_CLIENT_SECRET?: string;
   DISCORD_PUBLIC_KEY?: string;
   DISCORD_TOKEN?: string;
+  /** 通話を直接つなげない人のための中継（Cloudflare Realtime TURN）。無くても動く */
+  TURN_KEY_ID?: string;
+  TURN_KEY_API_TOKEN?: string;
   /** 管理者のDiscordユーザーID（カンマ区切り）。空ならDiscordアプリの持ち主 */
   ADMIN_DISCORD_IDS?: string;
   /** ローカル開発用の仮ログイン（.dev.vars でだけ 1 にする） */

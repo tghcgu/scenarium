@@ -50,7 +50,7 @@ function ExploreSettings({ phase, upd }: { phase: Phase; upd: (fn: (p: Phase) =>
   return (
     <div style={{ maxWidth: 720 }}>
       <div className="ed-lead">
-        このフェーズでは、プレイヤーが場所（部屋）を行き来できます。場所の画面にあるボタンや透明パネルに「場所へ移動」を付けると、押した人の画面が切り替わり、Discordのボイスチャンネルも自動で移動します。
+        このフェーズでは、プレイヤーが場所（部屋）を行き来できます。場所の画面にあるボタンや透明パネルに「場所へ移動」を付けると、押した人の画面が切り替わり、話せる相手も同じ場所の人だけになります。
       </div>
       {!locs.length && (
         <div className="notice notice-warn mb">
@@ -139,7 +139,7 @@ export function PhaseEditor({ phaseId }: { phaseId: string }) {
       : ['screen', `画面${screen?.elements.length ? `（${screen.elements.length}）` : ''}`],
   ];
   if (phase.kind === 'vote') tabs.push(['vote', '投票']);
-  tabs.push(['effects', '演出'], ['timers', '時間'], ['next', '次へ・分岐'], ['actions', '処理'], ['discord', 'Discord'], ['guide', '進行ガイド']);
+  tabs.push(['effects', '演出'], ['timers', '時間'], ['next', '次へ・分岐'], ['actions', '処理'], ['discord', '通話・Discord'], ['guide', '進行ガイド']);
 
 
   return (
@@ -337,15 +337,15 @@ export function PhaseEditor({ phaseId }: { phaseId: string }) {
       )}
       {tab === 'discord' && (
         <div style={{ maxWidth: 640 }}>
-          <div className="ed-lead">Discordから作られた卓で、このフェーズに入った時に自動で行う操作です。</div>
-          <Field label="ボイスチャンネル">
+          <div className="ed-lead">このフェーズに入った時に、自動で行う操作です。</div>
+          <Field label="通話">
             <Select
               value={phase.discord?.voice ?? 'keep'}
               onChange={(v) => upd((p) => (p.discord = { voice: v, mute: p.discord?.mute ?? 'keep', message: p.discord?.message }))}
               options={[
                 ['keep', 'そのまま'],
-                ['main', '全員を全体ボイスに集める'],
-                ['private', '全員をキャラ別の個室ボイスに移動'],
+                ['main', '全員を全体に集める'],
+                ['private', 'キャラ別の個室に分ける'],
               ]}
             />
           </Field>
@@ -360,7 +360,7 @@ export function PhaseEditor({ phaseId }: { phaseId: string }) {
               ]}
             />
           </Field>
-          <Field label="進行チャンネルに投稿するメッセージ（任意）">
+          <Field label="Discordの進行チャンネルに投稿するメッセージ（任意）">
             <TextArea
               rows={3}
               value={phase.discord?.message}

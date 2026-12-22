@@ -7,11 +7,12 @@ import type { Act } from '../lib/room';
 import { copyText, cx } from '../lib/util';
 import { RichText } from '../ui/RichText';
 import { toast } from '../ui/Toasts';
+import { CallControl, CallPlace } from './CallUi';
 import { charOf } from './Stage';
 import { PauseControls } from './Settings';
 
 /** ブラウザからDiscordのサーバーと連携する（スラッシュコマンド不要） */
-function DiscordLinker({ act }: { act: Act }) {
+function DiscordLinker({ act, voice }: { act: Act; voice: boolean }) {
   const me = useMe();
   const [guilds, setGuilds] = useState<{ id: string; name: string }[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +51,9 @@ function DiscordLinker({ act }: { act: Act }) {
     );
   return (
     <div>
-      <div className="small muted mb">専用のカテゴリー・進行チャンネル・ボイス（全体・キャラ別・場所別）を作り、参加の案内を出します。場所やフェーズに合わせて、ボイスも自動で移動します。</div>
+      <div className="small muted mb">{voice
+        ? '専用のカテゴリー・進行チャンネル・ボイス（全体・キャラ別・場所別）を作り、参加の案内を出します。場所やフェーズに合わせて、ボイスも自動で移動します。'
+        : '専用のカテゴリーと進行チャンネルを作り、参加の案内を出します。'}</div>
       {guilds.length > 1 ? (
         <select className="select select-sm mb" value={guild} onChange={(e) => setGuild(e.target.value)}>
           {guilds.map((g) => (
@@ -189,16 +192,19 @@ function VarEditor({ v, view, act }: { v: VarV; view: PlayView; act: Act }) {
   );
 }
 
-/** GMレスのロビー：部屋を作った人が、ゲームの前にDiscordとの連携と参加者の登録をする */
+/** GMレスのロビー：部屋を作った人が、ゲームの前に通話とDiscordの連携、参加者の登録をする */
 export function LobbySetup({ view, act }: { view: PlayView; act: Act }) {
   const discord = view.room.discord;
-  if (!discord?.botReady) return <div className="small muted">Discord Botが設定されていません。</div>;
   return (
     <>
+      <div className="field-label mb">通話</div>
+      <CallPlace view={view} act={act} />
+      {discord?.botReady && <>
       <div className="field-label mb">Discordのサーバー</div>
-      {discord.linked ? <div className="small muted">{discord.guildName} と連携しています</div> : <DiscordLinker act={act} />}
+      {discord.linked ? <div className="small muted">{discord.guildName} と連携しています</div> : <DiscordLinker act={act} voice={!view.call} />}
       <div className="field-label mt">参加者の登録（任意）</div>
       <RegisterPlayers code={view.room.code} />
+      </>}
     </>
   );
 }
@@ -311,6 +317,8 @@ export function GmPanel({ view, act, inviteUrl }: { view: PlayView; act: Act; in
           </div>
         </Block>
       )}
+
+      {!view.room.test && <Block title="通話"><CallControl view={view} act={act} /></Block>}
 
       {view.gm && view.gm.audio.length > 0 && <Block title="BGM・効果音">
         <select className="select select-sm mb" aria-label="音声素材" value={track} onChange={(e) => setTrack(e.target.value)}>
@@ -532,18 +540,18 @@ export function GmPanel({ view, act, inviteUrl }: { view: PlayView; act: Act; in
       {!view.room.test && discord?.botReady && (
         <Block title="Discord">
           {!discord.linked ? (
-            <DiscordLinker act={act} />
+            <DiscordLinker act={act} voice={!view.call} />
           ) : (
             <>
               <div className="small muted mb">{discord.guildName} と連携中</div>
               {discord.locVoice && (
                 <div className="small faint mb">場所を移動するたびにDiscordで入室音が鳴ります。気になる人は、各自のDiscordの 設定 → 通知 → サウンド で消せます（Botでは消せません）。</div>
               )}
-              <div className="row">
-                <button className="btn btn-sm" onClick={() => runDiscord('voice-main')}>
+              {!view.call && <div className="row">
+                <button className="btn btn-sm" onClick={() => runDiscord('voice-main')} disabled={!discord.voice}>
                   全員を全体ボイスへ
                 </button>
-                <button className="btn btn-sm" onClick={() => runDiscord('voice-private')} disabled={!discord.channels}>
+                <button className="btn btn-sm" onClick={() => runDiscord('voice-private')} disabled={!discord.voice}>
                   キャラ別の個室へ
                 </button>
                 <button className="btn btn-sm" onClick={() => runDiscord('mute')}>
@@ -552,13 +560,14 @@ export function GmPanel({ view, act, inviteUrl }: { view: PlayView; act: Act; in
                 <button className="btn btn-sm" onClick={() => runDiscord('unmute')}>
                   ミュート解除
                 </button>
-              </div>
+              </div>}
               <div className="row mt">
-                {!discord.channels ? (
+                {(!discord.channels || (!view.call && !discord.voice)) && (
                   <button className="btn btn-sm" onClick={() => runDiscord('setup')}>
-                    カテゴリー・チャンネルを作成
+                    {discord.channels ? 'ボイスチャンネルを作成' : 'カテゴリー・チャンネルを作成'}
                   </button>
-                ) : (
+                )}
+                {discord.channels && (
                   <button className="btn btn-sm btn-danger" onClick={() => runDiscord('cleanup')}>
                     作ったチャンネルを削除
                   </button>

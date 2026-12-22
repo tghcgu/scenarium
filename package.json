@@ -19,6 +19,7 @@
     "setup": "node scripts/setup.mjs"
   },
   "dependencies": {
+    "@sapphi-red/web-noise-suppressor": "^0.4.2",
     "fflate": "^0.8.3",
     "marked": "^17.0.6",
     "react": "^19.3.1",

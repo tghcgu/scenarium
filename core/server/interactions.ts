@@ -1,4 +1,5 @@
 // Discordのスラッシュコマンド・ボタン（Interactions Endpoint で受け取る）
+import { gmCall } from '../engine/call';
 import { GameError } from '../engine/room';
 import { avatarUrl, discordBotReady, isAdmin, type User } from './auth';
 import * as bot from './discord';
@@ -225,7 +226,9 @@ export async function handleInteraction(ctx: Ctx): Promise<Response> {
           async (room, rc) => {
             const me = room.memberByDiscord(user.id);
             if (!me || !room.canControl(me)) throw new GameError('この操作は進行役（GM・ホスト）だけができます');
-            if (sub?.name === 'voice') return bot.voiceMove(env, room, String(opt('to')) === 'private' ? 'private' : 'main');
+            const to = String(opt('to')) === 'private' ? 'private' : 'main';
+            if (sub?.name === 'voice') return room.d.call ? gmCall(room, me, to) : bot.voiceMove(env, room, to);
+            if (sub?.name === 'mute' && room.d.call) return gmCall(room, me, opt('on') === true ? 'mute' : 'unmute');
             if (sub?.name === 'mute') {
               rc.changed = true;
               return bot.setMute(env, room, opt('on') === true);

@@ -6,7 +6,7 @@ import { phaseScreen } from '../../../shared/board';
 import { AssetSelect, CharSelect, CutinSelect, HandoutSelect, ItemSelect, LocationSelect, NumInput, PhaseSelect, Select, TargetSelect, TextArea, TextInput, Toggle, VarSelect } from './fields';
 
 export const ACTION_LABEL: Record<ActionType, string> = {
-  move: '場所へ移動（画面とDiscordのボイス）',
+  move: '場所へ移動（画面と通話）',
   give: '情報・アイテムを渡す',
   reveal: '全体に公開する',
   take: '回収する',
@@ -22,7 +22,7 @@ export const ACTION_LABEL: Record<ActionType, string> = {
   timer: 'タイマー',
   timerPool: '時間プールを変える',
   log: 'ログに書く',
-  discord: 'Discordを操作',
+  discord: '通話・Discordを操作',
   handout: 'HOを配る',
   cutin: 'カットインを出す',
   random: 'ダイス・くじ引き',
@@ -176,11 +176,11 @@ function ActionFields({ a, onChange }: { a: Action; onChange: (a: Action) => voi
             <Select
               value={a.voice ?? 'keep'}
               onChange={(voice) => onChange({ ...a, voice })}
-              options={[['keep', 'ボイス：そのまま'], ['main', 'ボイス：全員を全体へ'], ['private', 'ボイス：キャラ別の個室へ']]}
+              options={[['keep', '通話：そのまま'], ['main', '通話：全員を全体へ'], ['private', '通話：キャラ別の個室へ']]}
             />
             <Select value={a.mute ?? 'keep'} onChange={(mute) => onChange({ ...a, mute })} options={[['keep', 'ミュート：そのまま'], ['all', 'ミュート：全員'], ['none', 'ミュート：解除']]} />
           </div>
-          <TextInput value={a.message} onChange={(message) => onChange({ ...a, message: message || undefined })} placeholder="進行チャンネルに投稿する文（任意）" />
+          <TextInput value={a.message} onChange={(message) => onChange({ ...a, message: message || undefined })} placeholder="Discordの進行チャンネルに投稿する文（任意）" />
         </>
       );
     case 'handout':

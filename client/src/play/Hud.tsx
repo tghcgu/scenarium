@@ -1,11 +1,13 @@
 // 共通の画面（HUD）：作者が置いたボタン（資料・キャラ・設定・準備完了・次へ など）を、画面の中に出す
 import { useEffect, useState } from 'react';
 import type { ElementV, PlayView } from '../../../shared/protocol';
-import { SYSTEM_LABEL, type SystemKind } from '../../../shared/scenario';
+import { defaultHud, SYSTEM_LABEL, type SystemKind } from '../../../shared/scenario';
+import { useCall } from '../lib/call';
 import type { Act } from '../lib/room';
 import { fmtTime } from '../lib/util';
 import { confirmInspection, elementCss, ElementVisual } from './Elements';
 import { Tutorial } from './TutorialPanel';
+import { callLabel, pressCall, speakable } from './CallUi';
 import { useDeck } from './Deck';
 
 /** 画面の中で開く窓 */
@@ -17,6 +19,14 @@ export const PANEL_TITLE: Record<PanelKind, string> = {
   settings: '設定',
   gm: '進行',
 };
+
+/** 作者が置いていない時に出す、通話とマイクのボタン。ほかのボタンと重ならない所に置く */
+function voiceButton(hud: ElementV[]): ElementV {
+  const { id, w, h, style } = defaultHud().elements.find((el) => el.sys === 'voice')!;
+  const spots = [[46.5, 2], [35, 2], [23.5, 2], [88.5, 10], [77, 10]];
+  const [x, y] = spots.find(([x, y]) => hud.every((el) => el.x >= x + w || el.x + el.w <= x || el.y >= y + h || el.y + el.h <= y)) ?? spots[0];
+  return { id, type: 'system', sys: 'voice', x, y, w, h, style, clickable: true, disabled: false, done: false };
+}
 
 function timerText(view: PlayView, now: () => number) {
   const t = view.timer;
@@ -35,6 +45,7 @@ function sysVisible(kind: SystemKind, view: PlayView): boolean {
       // 台本の文章はテキスト欄のクリックで進むので、その間は出さない
       return view.canAdvance && !(view.script && !view.script.done);
     case 'voice':
+      if (view.call) return true;
       return !!view.room.discord?.linked && !!view.room.discord.mainVoiceUrl && view.me.role !== 'gm';
     case 'timer':
       return !lobby && (view.timer.running || !!view.timer.remaining);
@@ -61,6 +72,7 @@ export function HudLayer({
   onPanel: (p: PanelKind) => void;
   onOpenItem: (itemId: string) => void;
 }) {
+  useCall();
   const [, tick] = useState(0);
   const [tutorial, setTutorial] = useState<string | null>(null);
   const ticking = view.timer.running && view.hud.some((e) => e.sys === 'timer');
@@ -80,6 +92,7 @@ export function HudLayer({
       case 'advance':
         return void act({ t: 'advance' });
       case 'voice':
+        if (view.call) return pressCall(view);
         if (view.room.discord?.mainVoiceUrl) window.open(view.room.discord.mainVoiceUrl, '_blank', 'noreferrer');
         return;
       case 'progress':
@@ -94,12 +107,14 @@ export function HudLayer({
     const k = el.sys!;
     const custom = el.label && el.label !== SYSTEM_LABEL[k] ? el.label : undefined;
     if (k === 'timer') return timerText(view, now) ?? '';
+    if (k === 'voice' && view.call) return callLabel(view, custom);
     if (k === 'ready' && r.mine) return custom ? `${custom}（取り消す）` : '準備完了を取り消す';
     if (k === 'advance') return custom ?? view.advanceLabel ?? SYSTEM_LABEL.advance;
     return el.label || SYSTEM_LABEL[k];
   };
 
   const els = view.hud.filter((el) => el.type !== 'system' || (el.sys && el.sys in SYSTEM_LABEL && sysVisible(el.sys, view)));
+  if (view.call && !view.hud.some((el) => el.sys === 'voice')) els.push(voiceButton(view.hud));
   const help = els.find(el => el.sys === 'tutorial' && el.id === tutorial);
   const deck = useDeck(els,act,true);
   const box = (el: { x: number; y: number; w: number; h: number }) => ({ position: 'absolute' as const, left: `${el.x}%`, top: `${el.y}%`, width: `${el.w}%`, height: `${el.h}%` });
@@ -122,7 +137,7 @@ export function HudLayer({
               style={el.style}
               hiddenFromMe={el.hiddenFromMe}
               badge={!!el.sys && !!badges[el.sys]}
-              on={el.sys === 'ready' && r.mine}
+              on={(el.sys === 'ready' && r.mine) || (el.sys === 'voice' && speakable(view))}
               onClick={() => run(el)}
             />
           ) : (

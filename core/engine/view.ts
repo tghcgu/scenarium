@@ -19,12 +19,13 @@ import type {
   VarV,
 } from '../../shared/protocol';
 import type { Screen, ScreenElement } from '../../shared/scenario';
+import { callView, gmCallView } from './call';
 import { canDeal, deckRules, deckView } from './decks';
 import { statusView } from './status';
 import { currentPoll, voteView } from './votes';
 import { documentChoices } from '../../shared/documents';
 import type { Member, Room, TextViewer } from './room';
-import { findAsset, SCENE_MARKS } from '../../shared/scenario';
+import { findAsset, locationVoiceGroups, SCENE_MARKS } from '../../shared/scenario';
 
 export interface ViewOptions {
   tester?: Member;
@@ -254,13 +255,14 @@ function playerView(room: Room, me: Member, opts: ViewOptions, reader: Member): 
     if (cur) location = { id: cur.id, name: cur.name, description: txt(cur.description) };
     const showOthers = gmView || ph.explore?.showOthers !== false;
     const list = gmView ? room.allowedLocations(ph) : room.movableLocations(me);
+    const voices = d.call && new Set(locationVoiceGroups(room.locations()).flatMap((g) => g.locationIds));
     locations = list.map((l) => ({
       id: l.id,
       name: l.name,
       capacity: l.capacity,
       full: room.locationFull(me, l),
       here: cur?.id === l.id,
-      voice: !!d.discord?.locVoice?.[l.id],
+      voice: voices ? voices.has(l.id) : !!d.discord?.locVoice?.[l.id],
       occupants: showOthers
         ? d.members
             .filter((m) => m.role === 'player' && room.locationOf(m)?.id === l.id)
@@ -411,6 +413,7 @@ function playerView(room: Room, me: Member, opts: ViewOptions, reader: Member): 
       items: sc.items.map((it) => itemView(room, it.id, me)).filter((x): x is ItemV => !!x),
       triggers: (ph?.triggers ?? []).map((t) => ({ id: t.id, name: t.name, when: t.when, seconds: t.seconds, fired: fired.includes(t.id) })),
       hos: (sc.handouts ?? []).map((h) => ({ id: h.id, name: h.name, to: d.hos?.[h.id] ?? null })),
+      call: gmCallView(room, me),
     };
   }
 
@@ -483,9 +486,10 @@ function playerView(room: Room, me: Member, opts: ViewOptions, reader: Member): 
             linked: true,
             guildName: d.discord.guildName,
             channels: !!d.discord.categoryId,
+            voice: !!d.discord.mainVoiceId,
             botReady: opts.botReady,
-            mainVoiceUrl: d.discord.mainVoiceId ? `https://discord.com/channels/${d.discord.guildId}/${d.discord.mainVoiceId}` : undefined,
-            locVoice: !!Object.keys(d.discord.locVoice ?? {}).length,
+            mainVoiceUrl: d.discord.mainVoiceId && !d.call ? `https://discord.com/channels/${d.discord.guildId}/${d.discord.mainVoiceId}` : undefined,
+            locVoice: !d.call && !!Object.keys(d.discord.locVoice ?? {}).length,
           }
         : opts.botReady
           ? { linked: false, channels: false, botReady: true }
@@ -608,6 +612,7 @@ function playerView(room: Room, me: Member, opts: ViewOptions, reader: Member): 
     canAdvance: canAdvance && !gate && !(script && !script.done && script.lines.at(-1)?.mode === 'video'),
     advanceLabel,
     bgm: bgm && bgmUrl ? { id: bgm, url: bgmUrl, settings: room.audioSettings(bgm) } : null,
+    call: callView(room, me),
     chat,
     log,
     gm,

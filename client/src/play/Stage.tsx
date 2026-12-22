@@ -324,7 +324,7 @@ function Lobby({ view, act, inviteUrl }: { view: PlayView; act: Act; inviteUrl: 
             </button>}
             {!r.test && r.mode === 'gmless' && view.me.control && (
               <button className="btn" onClick={() => setSetup(true)}>
-                Discordと参加者の設定
+                部屋の設定
               </button>
             )}
             <button className="btn btn-primary" disabled={!enough && !isGm} onClick={start} title={enough ? undefined : `あと${r.playersMin - players.length}人そろうと始められます`}>
@@ -340,7 +340,7 @@ function Lobby({ view, act, inviteUrl }: { view: PlayView; act: Act; inviteUrl: 
       )}
       <ProgramButtons programs={r.programs} place="title" />
       {setup && (
-        <Modal open onClose={() => setSetup(false)} title="Discordと参加者の設定">
+        <Modal open onClose={() => setSetup(false)} title="部屋の設定">
           <LobbySetup view={view} act={act} />
         </Modal>
       )}
@@ -584,7 +584,7 @@ function ExploreHud({ view, act }: { view: PlayView; act: Act }) {
         <div className="loc-label">
           {loc.name}
           {here?.voice && (
-            <span className="loc-voice" title="Discordでは、この場所のボイスチャンネルに自動で移動します">
+            <span className="loc-voice" title={view.call ? '同じ場所にいる人とだけ話せます' : 'Discordでは、この場所のボイスチャンネルに自動で移動します'}>
               VC
             </span>
           )}

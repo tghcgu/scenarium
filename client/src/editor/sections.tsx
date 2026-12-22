@@ -617,7 +617,7 @@ export function LocationsEditor() {
     });
     setSelId(l.id);
   };
-  // ボイスのまとまり：同じ名前の場所は1つのボイスチャンネルを使う
+  // 通話のまとまり：同じ名前の場所にいる人どうしは話せる
   const voiceGroups = locationVoiceGroups(locs);
   const groupNames = [...new Set(locs.filter((l) => l.voice !== false && l.voiceGroup?.trim()).map((l) => l.voiceGroup!.trim()))];
   const voiceMates = loc ? (voiceGroups.find((g) => g.locationIds.includes(loc.id))?.locationIds ?? []).filter((id) => id !== loc.id) : [];
@@ -625,14 +625,14 @@ export function LocationsEditor() {
     <div className="ed-page ed-page-wide">
       <div className="ed-h1">場所</div>
       <div className="ed-lead">
-        探索フェーズで行き来できる部屋です。場所ごとに背景とボタンを置けます。ボタンや透明パネルに「場所へ移動」を付けると、押した人の画面が切り替わり、Discordのボイスチャンネルも自動で移動します。
+        探索フェーズで行き来できる部屋です。場所ごとに背景とボタンを置けます。ボタンや透明パネルに「場所へ移動」を付けると、押した人の画面が切り替わり、話せる相手も同じ場所の人だけになります。
       </div>
       <div className="ed-split">
         <div className="list-panel">
           {locs.map((l) => (
             <button key={l.id} className={cx('list-item', l.id === selId && 'active')} onClick={() => setSelId(l.id)}>
               <span className="grow ellipsis">{l.name}</span>
-              {l.voice !== false && l.voiceGroup?.trim() && <span className="badge" title="ボイスのまとまり">{l.voiceGroup.trim()}</span>}
+              {l.voice !== false && l.voiceGroup?.trim() && <span className="badge" title="通話のまとまり">{l.voiceGroup.trim()}</span>}
               {l.hidden && <span className="badge">隠し</span>}
             </button>
           ))}
@@ -649,8 +649,8 @@ export function LocationsEditor() {
                 <Field label="名前">
                   <TextInput value={loc.name} onChange={(v) => u((l) => (l.name = v), 'name')} />
                 </Field>
-                <Field label="Discord">
-                  <Toggle checked={loc.voice !== false} onChange={(v) => u((l) => (l.voice = v ? undefined : false))} label="この場所のボイスチャンネルを作る" />
+                <Field label="通話">
+                  <Toggle checked={loc.voice !== false} onChange={(v) => u((l) => (l.voice = v ? undefined : false))} label="この場所にいる人だけで話す" />
                 </Field>
                 <Field label="移動メニュー">
                   <Toggle checked={loc.hidden} onChange={(v) => u((l) => (l.hidden = v || undefined))} label="メニューに出さない（ボタンでだけ行ける）" />
@@ -658,8 +658,8 @@ export function LocationsEditor() {
               </div>
               {loc.voice !== false && (
                 <Field
-                  label="ボイスをまとめる（任意）"
-                  help="同じ名前を付けた場所は、1つのボイスチャンネルを使います。その中で移動してもDiscordの入退室の音が鳴りません。同じボイスにいる人どうしは、別の場所にいても声が聞こえます。"
+                  label="通話をまとめる（任意）"
+                  help="同じ名前を付けた場所にいる人どうしは、別の場所にいても話せます。Discordで話す部屋では1つのボイスチャンネルになり、その中の移動では入退室の音が鳴りません。"
                 >
                   <div className="row">
                     <TextInput className="grow" value={loc.voiceGroup} placeholder="例：1階" maxLength={50} onChange={(v) => u((l) => (l.voiceGroup = v || undefined), 'voiceGroup')} />
@@ -675,7 +675,7 @@ export function LocationsEditor() {
                     )}
                   </div>
                   {voiceMates.length > 0 && (
-                    <div className="small muted mt">同じボイス：{voiceMates.map((id) => locs.find((l) => l.id === id)?.name).join('、')}</div>
+                    <div className="small muted mt">一緒に話せる場所：{voiceMates.map((id) => locs.find((l) => l.id === id)?.name).join('、')}</div>
                   )}
                 </Field>
               )}
