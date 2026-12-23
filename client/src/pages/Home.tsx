@@ -165,7 +165,7 @@ export function Home() {
         <Logo />
         <a href="/guide">使い方</a>
         <a href="/about">紹介</a>
-        <div className="home-tagline grow">話すのも遊ぶのも、ブラウザだけ。マダミス・ADV・脱出ゲームの卓ツール</div>
+        <div className="home-tagline grow">ブラウザのみで遊ぶマダミス・ADV・脱出ゲームのシナリオ作成＆オンライン卓ツール</div>
         <UserChip />
       </div>
       <div className="home-grid">

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Discordとブラウザだけで遊べるマーダーミステリー・ADV・脱出ゲームのシナリオ作成＆オンライン卓ツール（Cloudflare Pages）",
+  "description": "ブラウザのみで遊ぶマダミス・ADV・脱出ゲームのシナリオ作成＆オンライン卓ツール",
   "engines": {
     "node": ">=22"
   },

@@ -135,6 +135,7 @@ async function saveScenario(env: Env, sc: Scenario, revision: number) {
 export async function ensureSamples(env: Env) {
   const flag = await env.DB.prepare('SELECT value FROM meta WHERE key = ?').bind('samples').first<{ value: string }>();
   if (flag?.value === SAMPLES_VERSION) return;
+  const files: { key: string; type: string; body: Uint8Array }[] = [];
   for (const s of SAMPLES) {
     const r = validateScenario(s.scenario);
     if (!r.ok) {
@@ -154,11 +155,14 @@ export async function ensureSamples(env: Env) {
       .run();
     if (res.meta.changes) {
       for (const [file, a] of Object.entries(s.assets)) {
-        const body = a.text != null ? enc.encode(a.text) : b64ToBytes(a.b64 ?? '');
-        await env.MEDIA_KV.put(assetKey(s.id, file), body, { metadata: { type: a.type } });
+        files.push({ key: assetKey(s.id, file), type: a.type, body: a.text != null ? enc.encode(a.text) : b64ToBytes(a.b64 ?? '') });
       }
     }
   }
+  // 素材は50個ほどあり、1つずつ保存すると一覧が出るまで20秒かかるので、まとめて保存する。
+  // 保存できない物があっても一覧は出し、次に一覧を開いた時にやり直す。
+  const saved = await Promise.allSettled(files.map((a) => env.MEDIA_KV.put(a.key, a.body, { metadata: { type: a.type } })));
+  if (saved.some((r) => r.status === 'rejected')) return;
   await env.DB.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').bind('samples', SAMPLES_VERSION).run();
 }
 

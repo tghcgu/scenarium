@@ -3,12 +3,15 @@
 この文書だけ読めば、続きの開発を始められるように書いています。上から順に読んでください。
 
 > **2026-12-23 追記（ここが最新。下の本文は 12-12 時点のままで、古い所があります）**
-> - 名前は **SCENARIUM（シナリウム）** に決定。画面の名前は `shared/brand.ts` の `APP_NAME`、ロゴとファビコンの字は `APP_MARK`（頭文字の S）。続けてURLなども変更：本番は **https://scenarium.pages.dev**（Pagesプロジェクト `scenarium`。旧 nazotaku.pages.dev は新URLへ転送）、GitHub は **tghcgu/scenarium**（旧名は自動で転送）、D1 は **scenarium-db**（旧 `nazotaku-db` は予備として残してある）、KV の名前は `scenarium-assets`（中身・IDは同じ）、保存形式は `scenarium/1`（形式名は検査しないので旧 `nazotaku/1` のファイルも読める）、作品内プログラムの窓口は `scenarium.finish` / `scenarium.start`。Cookie `nz_session`・localStorage の `nz:`・Discordの `custom_id` の `nz:` は画面に出ない略号なのでそのまま
+> - 名前は **SCENARIUM（シナリウム）** に決定。画面の名前は `shared/brand.ts` の `APP_NAME`、ロゴとファビコンの字は `APP_MARK`（頭文字の S）。続けてURLなども変更：本番は **https://scenarium.pages.dev**（Pagesプロジェクト `scenarium`。旧 nazotaku.pages.dev は新URLへ転送）、GitHub は **tghcgu/scenarium**（旧名は自動で転送）、D1 は **scenarium-db**（旧 `nazotaku-db` のデータは移っていない。下の「データの移転」を参照）、KV の名前は `scenarium-assets`（中身・IDは同じ）、保存形式は `scenarium/1`（形式名は検査しないので旧 `nazotaku/1` のファイルも読める）、作品内プログラムの窓口は `scenarium.finish` / `scenarium.start`。Cookie `nz_session`・localStorage の `nz:`・Discordの `custom_id` の `nz:` は画面に出ない略号なのでそのまま
 > - 新しいPagesプロジェクトの `APP_SECRET` は新しく作った値。旧プロジェクトの値は取り出せないため、Discordの設定（`npm run setup`）は新URLでやり直した
 > - 12-13 に別のセッションが第2・第3段階（投票・盤面・山札・共同制作・観戦・1人用・紹介ページ・使い方・AI向けガイドなど）を実装 → コミット `c887880`。今の機能の一覧は [docs/roadmap.md](roadmap.md)
 > - 場所の「ボイスをまとめる」（同じ名前の場所は1つのボイスチャンネル）と、移動から2秒待ってからボイスを移す変更 → コミット `0604b08`
 > - 2026-12-23 に新URLへデプロイ済み（コミット `67afcf9`、D1 マイグレーション 0002 も適用済み）。Discordの設定は新URLでやり直し済み（アプリは SANGEKI のまま）。旧URL nazotaku.pages.dev には、新URLへ転送するだけの小さなサイトを載せた（`/* https://scenarium.pages.dev/:splat 302`）
-> - **サイトの中の通話**を追加（ユーザーの指摘「ブラウザで完結させるはずだった」から）。部屋ごとに「このサイト」（既定）か「Discord」を選ぶ。以前からある部屋と `/game new` の卓はDiscordのまま
+> - **データの移転は失敗していた**（2026-12-23 に判明）。`nazotaku-db` から `scenarium-db` への取り込みが、最後に `d1_migrations` の重複エラーで終わり、数秒後に取り込み前の空の状態へ戻っていた。直後の件数の確認では一致して見えたため、見落とした。元のデータは `nazotaku-db` にそのまま残っている：サンプル5本、個人の作品1本（未編集の「新しいシナリオ」）、11-27 の部屋10件。サンプルは、本番で作品一覧を開くと自動で入る
+>   - 戻す時は、`scenarios`（個人の作品）・`rooms`・`room_members` だけを `INSERT OR IGNORE` で入れる。`meta` の `discord` は上書きしない（鍵 `APP_SECRET` が違うので、Discordの設定が読めなくなる）
+>   - `wrangler d1 execute --file` は、エラーで終わると実行前の状態に戻る。`d1 export` の結果をそのまま別のD1に入れず、`d1_migrations` と `sqlite_sequence` の行を除く。件数は、最後の `migrations apply` まで済んだ後に確かめる
+> - **サイトの中の通話**を追加（ユーザーの指摘「ブラウザで完結させるはずだった」から）。部屋ごとに「このサイト」（既定）か「Discord」を選ぶ。以前からある部屋と `/game new` の卓はDiscordのまま。2026-12-23 にデプロイ済み（D1 マイグレーション 0003 も適用済み）
 >   - 分かれ方の計算は `core/engine/call.ts`（`callGroup` が同じ人どうしだけ話せる）。Discord向けのイベントを `callEvent` が先に受けて、同じ指示で動く。受付と合図の受け渡しは `core/server/call.ts`（`room_members.call_peer / call_seen` と `call_signals`、D1 マイグレーション 0003）。合図は約1.5秒ごとの状態の確認に相乗りさせ、リクエスト数を増やさない
 >   - ブラウザ側は `client/src/lib/call.ts`（全員と先につないでおき、送る音と再生だけを切り替えるので、移動が約0.5秒で反映される）、`client/src/lib/mic.ts`（マイクとノイズキャンセル）、`client/src/play/CallUi.tsx`（画面）。操作した人の画面から、つながっている相手に「更新あり」を直接知らせて、次の確認を待たせない
 >   - ノイズキャンセルは本人の声だけ。弱＝ブラウザの機能、中＝RNNoise（既定）、強＝GTCRN＋ゲート。通話を通した実測（合成した声＋換気扇＋キーボードの音）で、声と雑音の差は なし19 / 弱23 / 中45 / 強97 dB。Speexは弱より効かなかったので使っていない
@@ -24,14 +27,14 @@
 
 | 項目 | 状態 |
 |---|---|
-| 何を作っているか | Discord＋Webブラウザだけで遊べる、マーダーミステリー／ADV／脱出ゲームの「シナリオ作成エディター＋オンライン卓」 |
+| 何を作っているか | マダミス・ADV・脱出ゲームのシナリオを作り、ブラウザで遊べるオンライン卓ツール。通話もサイト内でできる |
 | 名前 | **SCENARIUM（シナリウム）**（2026-12-23 決定。以前は仮の名前「謎卓」 → 7章） |
 | 本番URL | https://scenarium.pages.dev （2026-12-23 に nazotaku.pages.dev から移転。旧URLは転送） |
 | リポジトリ | https://github.com/tghcgu/scenarium （旧名 nazotaku から改名。**公開**リポジトリ。秘密の値や個人情報を絶対に書かない） |
-| ブランチ | `main` だけ。最新コミット `f5036fd`（台本の書き方と演出を拡充） |
-| 本番に出ている版 | コミット `67afcf9`（https://scenarium.pages.dev ）。旧URLは転送だけ |
+| ブランチ | `main` だけ。最新は `git log` で確認 |
+| 本番に出ている版 | サイトの中の通話を入れた版（コミット `3d4f718`）に、説明文の変更と、サンプルを最初に入れる処理の高速化を足した版（2026-12-23）。旧URLは転送だけ |
 | 型チェック | `npm run typecheck` は通る |
-| 返事待ちの質問 | 本番にデプロイしてよいか（名前は決定済み） |
+| 返事待ちの質問 | `nazotaku-db` の作品1本と部屋10件を本番へコピーしてよいか（冒頭の「データの移転」） |
 
 ### 直近のユーザーの指示（いちばん新しい物が一番上）
 

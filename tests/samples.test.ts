@@ -5,7 +5,48 @@ import { validateScenario } from '../core/schema';
 import { Room, createRoomData } from '../core/engine/room';
 import { playAction } from '../core/engine/commands';
 import { buildView } from '../core/engine/view';
+import type { Env } from '../core/server/env';
+import { assetKey } from '../core/server/media';
+import { SAMPLES } from '../core/server/samples.gen';
+import { listScenarios } from '../core/server/scenarios';
 import { review } from '../shared/review';
+import { openDb } from './d1';
+
+test('空の本番で最初に一覧を開くと、サンプルの素材をまとめて保存する。失敗しても一覧は出て、次に開いた時にやり直す', async (t) => {
+  const { db, DB } = openDb(t);
+  const files = new Set<string>();
+  let running = 0, most = 0, broken = '';
+  const env = {
+    DB, APP_SECRET: 'テスト用の長い合言葉0123456789',
+    MEDIA_KV: {
+      put: async (key: string) => {
+        most = Math.max(most, ++running);
+        await new Promise((r) => setImmediate(r));
+        running--;
+        if (key === broken) throw Error('KV failed');
+        files.add(key);
+      },
+    },
+  } as unknown as Env;
+  const keys = SAMPLES.flatMap((s) => Object.keys(s.assets).map((file) => assetKey(s.id, file)));
+  const list = async () => (await listScenarios(env, { id: '1', name: '作者' }, false)).map((s) => s.id).sort();
+  const done = () => db.prepare("SELECT value FROM meta WHERE key = 'samples'").get();
+
+  broken = keys[0];
+  assert.deepEqual(await list(), SAMPLES.map((s) => s.id).sort());
+  assert.equal(most, keys.length);
+  assert.equal(files.size, keys.length - 1);
+  assert.equal(done(), undefined);
+
+  broken = '';
+  await list();
+  assert.equal(files.size, keys.length);
+  assert.ok(done());
+
+  files.clear();
+  await list();
+  assert.equal(files.size, 0);
+});
 
 // 実際に各参加者へ届く操作を選ぶ。台本の強制スキップとGMレス卓へのGM追加はしない。
 for (const dir of readdirSync('samples')) {
