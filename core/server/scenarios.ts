@@ -59,11 +59,11 @@ export function parseScenario(row: ScenarioRow): Scenario {
   return JSON.parse(row.data) as Scenario;
 }
 
-export function isOwner(user: User, row: ScenarioRow, admin: boolean) {
+export function isOwner(user: User, row: Pick<ScenarioRow, 'owner_id'>, admin: boolean) {
   return row.owner_id === user.id || (admin && row.owner_id === SYSTEM_OWNER);
 }
 
-export function canEdit(user: User, row: ScenarioRow, admin: boolean) {
+export function canEdit(user: User, row: Pick<ScenarioRow, 'owner_id' | 'editor_id'>, admin: boolean) {
   return isOwner(user, row, admin) || row.editor_id === user.id;
 }
 
@@ -167,20 +167,22 @@ export async function ensureSamples(env: Env) {
 }
 
 // ---------------------------------------------------------------- 一覧
-export async function listScenarios(env: Env, user: User, admin: boolean): Promise<ScenarioListItem[]> {
+export async function listScenarios(env: Env, user: User | null, admin: boolean): Promise<ScenarioListItem[]> {
   await ensureSamples(env);
   const { results } = await env.DB.prepare(
     `SELECT s.id, s.owner_id, s.owner_name, s.visibility, s.summary, s.updated_at, e.user_id AS editor_id, k.value AS access_nonce
       FROM scenarios s LEFT JOIN scenario_editors e ON s.id = e.scenario_id AND e.user_id = ?
       LEFT JOIN meta k ON k.key = 'room-key:' || s.id
       WHERE s.visibility = 'public' OR s.owner_id = ? OR e.user_id IS NOT NULL
-      ORDER BY (s.owner_id = ?) DESC, (e.user_id IS NOT NULL) DESC, s.updated_at DESC LIMIT 300`,
+      ORDER BY (s.owner_id = ?) DESC, (e.user_id IS NOT NULL) DESC, s.updated_at DESC${user ? ' LIMIT 300' : ''}`,
   )
-    .bind(user.id, user.id, user.id)
+    .bind(user?.id ?? null, user?.id ?? null, user?.id ?? null)
     .all<Omit<ScenarioRow, 'data' | 'created_at'>>();
   const out: ScenarioListItem[] = [];
   for (const r of results) {
     const s = JSON.parse(r.summary) as StoredSummary;
+    // プレイ用一覧には、公開中かつ作成の手段がある作品だけを返す。
+    if (!user && (r.visibility !== 'public' || (s.gmMode === 'gm' && !r.access_nonce))) continue;
     out.push({
       id: r.id,
       title: s.title,
@@ -196,11 +198,11 @@ export async function listScenarios(env: Env, user: User, admin: boolean): Promi
       updatedAt: r.updated_at,
       phaseCount: s.phaseCount,
       visibility: r.visibility === 'public' ? 'public' : 'private',
-      mine: r.owner_id === user.id,
-      canEdit: r.owner_id === user.id || (admin && r.owner_id === SYSTEM_OWNER) || r.editor_id === user.id,
-      shared: r.editor_id === user.id,
+      mine: r.owner_id === user?.id,
+      canEdit: !!user && canEdit(user, r, admin),
+      shared: !!user && r.editor_id === user.id,
       keyRequired: !!r.access_nonce,
-      ownerName: r.owner_name ?? undefined,
+      ownerName: user ? r.owner_name ?? undefined : undefined,
     });
   }
   return out;

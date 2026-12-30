@@ -135,7 +135,7 @@ function RegisterPlayers({ code }: { code: string }) {
         </div>
       ))}
       {note && <div className="small faint mt-sm">{note}</div>}
-      <div className="field-help mt-sm">登録した人は、部屋のURLを開いて自分の名前を選ぶだけで入れます。キャラも先に決めておけます。</div>
+      <div className="field-help mt-sm">事前登録はDiscordでログインする人向けです。通常は招待URLを渡せば、参加者がキャラクターを選べます。</div>
     </div>
   );
 }
@@ -434,7 +434,7 @@ export function GmPanel({ view, act, inviteUrl }: { view: PlayView; act: Act; in
               disabled={m.id === view.me.memberId}
               onChange={(e) => void act({ t: 'gm.role', member: m.id, role: e.target.value as Role })}
             >
-              {gm && <option value="gm">GM</option>}
+              {gm && (m.role === 'gm' || m.discord || m.virtual) && <option value="gm">GM</option>}
               <option value="player">プレイヤー</option>
               <option value="spectator">観戦</option>
             </select>
@@ -455,7 +455,7 @@ export function GmPanel({ view, act, inviteUrl }: { view: PlayView; act: Act; in
             )}
           </div>
         ))}
-        {view.room.discord?.botReady && view.room.status !== 'ended' && !view.test && <RegisterPlayers code={view.room.code} />}
+        {view.room.discord?.linked && view.room.discord.botReady && view.room.status !== 'ended' && !view.test && <RegisterPlayers code={view.room.code} />}
       </Block>
 
       {gm && view.gm && view.gm.items.length > 0 && (
@@ -583,7 +583,7 @@ export function GmPanel({ view, act, inviteUrl }: { view: PlayView; act: Act; in
           <button className="btn btn-sm" onClick={async () => (await copyText(inviteUrl)) && toast('招待URLをコピーしました', 'success')}>
             招待URLをコピー
           </button>
-          {gm && <button className="btn btn-sm" title="全員の秘密を含む、操作のできない観戦画面" onClick={async () => {
+          {gm && view.members.some(m => m.id === view.me.memberId && m.discord) && <button className="btn btn-sm" title="全員の秘密を含む、操作のできない観戦画面" onClick={async () => {
             try {
               const { key } = await api<{ key: string }>('GET', `/api/rooms/${view.room.code}/watch-key`);
               const url = `${location.origin}/watch/${view.room.code}#${key}`;

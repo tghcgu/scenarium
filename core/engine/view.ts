@@ -129,7 +129,7 @@ function playerView(room: Room, me: Member, opts: ViewOptions, reader: Member): 
   const hos: HoV[] = [];
   for (const ho of sc.handouts ?? []) {
     const given = !!d.hos?.[ho.id];
-    if (!(seeAll || (given && room.hoVisible(ho.id, tv)))) continue;
+    if (!(seeAll || (given && (unlocked || d.hos?.[ho.id] === 'all') && room.hoVisible(ho.id, tv)))) continue;
     hos.push({ id: ho.id, name: ho.name, text: txt(ho.text) ?? '', charId: ho.char, given, pdf: url(ho.pdf), background: url(ho.background) });
   }
 

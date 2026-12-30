@@ -89,8 +89,9 @@ class Call {
   noise = stored('nz:noise', 2, 3) as NoiseLevel;
   volume = stored('nz:call', 1, 1);
   device = localStorage.getItem('nz:mic') ?? '';
-  /** 通話に入るかどうかを、もう聞いた */
-  asked = false;
+  /** 通話ボタンを押した時だけ、接続前に確認する。 */
+  confirming = false;
+  private confirmed = false;
   readonly mic = new Mic();
   private view?: CallV;
   private code = '';
@@ -153,7 +154,7 @@ class Call {
   update(view: PlayView) {
     const next = view.call;
     this.view = next;
-    if (!next) this.asked = false;
+    if (!next) this.confirming = this.confirmed = false;
     if (!this.active) return;
     if (!next) {
       toast('この部屋の通話はDiscordに切り替わりました');
@@ -194,14 +195,21 @@ class Call {
   }
 
   // ---------------------------------------------------------------- 入る・抜ける
+  requestJoin() {
+    if (this.confirmed) return void this.join();
+    this.confirming = true;
+    this.emit();
+  }
+
   skip() {
-    this.asked = true;
+    this.confirming = false;
     this.emit();
   }
 
   async join() {
     if (this.state !== 'off' || !this.code) return;
-    this.asked = true;
+    this.confirming = false;
+    this.confirmed = true;
     const { code } = this;
     const turn = ++this.turn;
     this.state = 'joining';

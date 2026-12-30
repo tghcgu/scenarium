@@ -6,7 +6,7 @@ import { createRoomData, Room, type RoomData } from '../core/engine/room';
 import { buildView } from '../core/engine/view';
 import type { User } from '../core/server/auth';
 import type { Ctx } from '../core/server/env';
-import { createRoom, roomAct, roomCall, roomClaim, roomState } from '../core/server/rooms';
+import { createRoom, roomAct, roomCall, roomJoin, roomState } from '../core/server/rooms';
 import type { ClientAction, PlayView } from '../shared/protocol';
 import { createPhase, createScenario, type Phase } from '../shared/scenario';
 import { openDb } from './d1';
@@ -151,7 +151,7 @@ async function online(t: TestContext, opts: { call?: boolean; discord?: boolean 
   const { code, room } = await createRoom(ctx, { sc: scenario([explore(), free('mute', { voice: 'main', mute: 'all' })]), scenarioId: 's', mode: 'gm', host: user('gm'), call: opts.call ?? true });
   const seats = Object.fromEntries(['x', 'y', 'z'].map((id) => [id, room.addMember({ name: id, role: 'player', discordId: id, charId: id }).id]));
   db.prepare('UPDATE rooms SET data = ? WHERE code = ?').run(JSON.stringify(room.d), code);
-  for (const id of ['x', 'y', 'z']) await roomClaim(ctx, code, seats[id]);
+  for (const id of ['x', 'y', 'z']) await roomJoin(ctx, code, user(id), false);
   const body = async (r: Response) => (await r.json()) as Record<string, any>;
   const join = async (id: string) => (await body(await roomCall(ctx, code, user(id), { op: 'join' }))).peer as string;
   const state = async (id: string, peer?: string, seen = 0, ack = false, v = -1) =>
@@ -200,7 +200,7 @@ test('別の画面で入り直すと古い画面の通話が終わる。つな�
   const now = await join('x');
   assert.deepEqual((await state('x', old)).call, { gone: true });
   assert.deepEqual((await state('x', now)).call, { signals: [] });
-  await roomClaim(ctx, code, seats.x);
+  await roomJoin(ctx, code, user('x'), false);
   assert.deepEqual((await state('x', now)).call, { signals: [] }, '入口から入り直しても通話は切れない');
   await join('y');
   await settle();

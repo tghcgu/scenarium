@@ -3,7 +3,7 @@ import type { ScenarioTemplate } from '../../shared/scenario';
 import { localizeScenario } from '../../shared/texts';
 import { GameError } from '../engine/room';
 import { validateScenario } from '../schema';
-import { discordBotReady, handleCallback, handleDevLogin, handleLogin, handleLogout, handleMe, isAdmin, requirePlayer, requireUser } from './auth';
+import { discordBotReady, getUser, isBrowserGuest, newBrowserGuest, playSession, handleCallback, handleDevLogin, handleLogin, handleLogout, handleMe, isAdmin, requirePlayer, requireUser } from './auth';
 import { withDiscordConfig } from './config';
 import * as bot from './discord';
 import type { Ctx } from './env';
@@ -231,28 +231,41 @@ route('POST', '/api/scenarios/:id/test', async (ctx, p) => {
 });
 
 // ---------------------------------------------------------------- 部屋
+// 作品を管理するAPIは従来の認証のまま。ブラウザには公開用の概要と本人の部屋だけを返す。
+route('GET', '/api/play/scenarios', async (ctx) => json(await S.listScenarios(ctx.env, null, false)));
+route('GET', '/api/play/rooms', async (ctx) => {
+  const user = await getUser(ctx);
+  return json(user && isBrowserGuest(user) ? await R.myRooms(ctx.env, user) : []);
+});
+
 route('GET', '/api/rooms', async (ctx) => {
   const user = await requireUser(ctx);
   const gmOnly = new URL(ctx.request.url).searchParams.get('role') === 'gm';
   return json(await R.myRooms(ctx.env, user, gmOnly));
 });
 
-route('POST', '/api/rooms', async (ctx) => {
-  const user = await requireUser(ctx);
+route('POST', '/api/play/rooms', (ctx) => openTable(ctx, true));
+route('POST', '/api/rooms', (ctx) => openTable(ctx, false));
+
+async function openTable(ctx: Ctx, browser: boolean) {
+  const signed = browser ? await getUser(ctx) : await requireUser(ctx);
+  if (browser && signed && !signed.guest) throw new HttpError(403, 'ログイン中の作品一覧から部屋を作ってください');
+  const user = signed && (!browser || isBrowserGuest(signed)) ? signed : newBrowserGuest();
   const body = await readJson<{ scenarioId?: string; mode?: string; guildId?: string; language?: string; key?:string; call?: string }>(ctx.request);
-  const row = await S.getRow(ctx.env, String(body.scenarioId ?? ''), user.id);
-  if (!S.canPlay(user, row)) throw new HttpError(403, 'このシナリオは遊べません（非公開です）');
+  const row = await S.getRow(ctx.env, String(body.scenarioId ?? ''), browser ? undefined : user.id);
+  if (browser ? row.visibility !== 'public' : !S.canPlay(user, row)) throw new HttpError(403, 'このシナリオは遊べません（非公開です）');
   const sc = localizeScenario(S.parseScenario(row), body.language);
-  const mode = body.mode === 'gmless' ? 'gmless' : 'gm';
-  if (!S.canEdit(user,row,await isAdmin(ctx.env,user))) {
+  const mode = body.mode === 'gmless' || (browser && !body.mode) ? 'gmless' : 'gm';
+  if (browser || !S.canEdit(user, row, await isAdmin(ctx.env, user))) {
     const key = await S.creationKey(ctx.env,row);
     if (key && !safeEqual(key,String(body.key ?? ''))) throw new HttpError(403,'部屋作成キーを確認してください');
     if (!key && mode === 'gm') throw new HttpError(403,'GMありの部屋を作る権限がありません');
   }
   if (mode === 'gm' && sc.meta.gmMode === 'gmless') throw new HttpError(400,'このシナリオはGMレス専用です');
   if (mode === 'gmless' && sc.meta.gmMode === 'gm') throw new HttpError(400, 'このシナリオはGMが必要です');
-  const { code } = await R.createRoom(ctx, { sc, scenarioId: row.id, mode, host: user, allowGuests: true, call: body.call === 'site' });
-  // 卓の準備：Discordのチャンネル（専用カテゴリー・進行・ボイス）を全部用意する
+  const { code } = await R.createRoom(ctx, { sc, scenarioId: row.id, mode, host: user, allowGuests: true, call: true });
+  if (browser) return playSession(ctx, user, { code });
+  // Discord連携は認証済みの主催者が指定したときだけ。
   let discord: string | undefined;
   let discordError: string | undefined;
   if (body.guildId && discordBotReady(ctx.env)) {
@@ -263,7 +276,7 @@ route('POST', '/api/rooms', async (ctx) => {
     }
   }
   return json({ code, discord, discordError });
-});
+}
 
 route('GET', '/api/rooms/:code', async (ctx, p) => {
   const user = await requirePlayer(ctx);
@@ -299,17 +312,12 @@ route('POST', '/api/rooms/:code/act', async (ctx, p) => {
   return R.roomAct(ctx, p.code.toUpperCase(), user, await readJson(ctx.request));
 });
 
-// ログインなしで入る：一覧から自分を選ぶ／DiscordのIDを入れる
+// 招待URLではキャラを選んで参加。席の所有者やDiscord IDは入力させない。
 route('GET', '/api/rooms/:code/entry', (ctx, p) => R.roomEntry(ctx, p.code.toUpperCase()));
-
-route('POST', '/api/rooms/:code/claim', async (ctx, p) => {
-  const body = await readJson<{ memberId?: string }>(ctx.request);
-  return R.roomClaim(ctx, p.code.toUpperCase(), String(body.memberId ?? ''));
-});
-
-route('POST', '/api/rooms/:code/guest', async (ctx, p) => {
-  const body = await readJson<{ discord?: string }>(ctx.request);
-  return R.roomGuest(ctx, p.code.toUpperCase(), String(body.discord ?? ''));
+route('POST', '/api/rooms/:code/character', async (ctx, p) => {
+  const body = await readJson<{ charId?: unknown }>(ctx.request);
+  if (typeof body?.charId !== 'string') throw new HttpError(400, 'キャラクターを選んでください');
+  return R.roomCharacter(ctx, p.code.toUpperCase(), body.charId);
 });
 
 // GM：参加者を先に登録しておく

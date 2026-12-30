@@ -5,6 +5,15 @@
 .stage .lobby { overflow-y: auto; justify-content: safe center; }
 .stage .lobby-top { justify-content: flex-start; }
 .stage .lobby-bottom { justify-content: safe flex-end; }
+/* 小さい画面では上部の通話ボタンを避け、入室状況と開始操作を優先する。 */
+@container (max-height: 355px) {
+  .stage .lobby { top: 12cqh; padding: 2cqh 3cqw; }
+  .stage .lobby .lobby-description { display: none; }
+  .stage .lobby .lobby-title { font-size: clamp(15px, 7cqh, 22px); }
+  .stage .lobby .lobby-sub, .stage .lobby .lobby-member { font-size: clamp(11px, 4.5cqh, 13px); }
+  .stage .lobby .lobby-sub { max-width: 92cqw; }
+  .stage .lobby .btn { min-height: 32px; font-size: clamp(12px, 4cqh, 14px); padding: 1.5cqh 2cqw; }
+}
 .stage .lobby .scenario-logo, .stage .stop-title-box .scenario-logo {
   position: relative;
   width: 65%;

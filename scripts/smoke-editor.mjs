@@ -13,6 +13,16 @@ try {
   page.setDefaultTimeout(12000);
   page.on('pageerror',error => errors.push(error.message));
   await page.goto('/');
+  await page.getByRole('button',{name:'部屋に参加',exact:true}).waitFor();
+  await page.getByRole('button',{name:'部屋を作る',exact:true}).waitFor();
+  assert.equal(await page.locator('main p, main img, main section').count(),0,'トップに紹介文や体験版が残っています');
+  assert.equal(await page.getByRole('dialog').count(),0);
+  assert.equal(await page.getByText('Discordでログイン').count(),0);
+  await page.getByRole('button',{name:'作者ログイン'}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'仮ログイン',exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({state:'detached'});
+  await page.goto('/about');
   await page.getByText('手紙を調べる',{exact:false}).first().click();
   await page.getByText('管理人に聞く',{exact:false}).first().click();
   await page.getByText('推理する',{exact:false}).first().click();

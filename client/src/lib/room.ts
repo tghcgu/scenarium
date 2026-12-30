@@ -2,7 +2,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Ack, ClientAction, FxEvent, ItemV, PlayView } from '../../../shared/protocol';
 import { toast } from '../ui/Toasts';
-import { loginUrl } from './api';
 import { audio } from './audio';
 import { call, type CallPayload } from './call';
 import type { SoloSession } from './solo';
@@ -154,7 +153,7 @@ export function useRoom(code: string, enabled: boolean, opts: { as?: string; pan
           credentials: 'same-origin', headers: watch === undefined ? {} : { 'x-watch-key': watch },
         });
         if (res.status === 401) {
-          location.href = loginUrl();
+          location.reload();
           return;
         }
         if (res.status === 403) {

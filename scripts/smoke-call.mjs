@@ -1,4 +1,4 @@
-// DEV_LOGIN=1 のローカルサーバーで、4つのブラウザを本当につないで通話を確かめる。
+// DEV_LOGIN=1 のローカルサーバーで、GMだけ仮ログインし、他の3人はキャラを選んで通話する。
 // 1人ずつ違う高さの音をマイクの代わりに流し、だれの画面でだれの音が鳴っているかを調べる。
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -102,8 +102,10 @@ async function open(name) {
   browsers.push(browser);
   const ctx = await browser.newContext({ baseURL, viewport: { width: name === 'GM' ? 1390 : 1100, height: name === 'GM' ? 842 : 620 }, permissions: ['microphone'] });
   await ctx.addInitScript(ears, TONES);
-  const login = await ctx.request.get('/api/auth/dev-login?name=' + name + Date.now().toString(36), { maxRedirects: 0 });
-  assert.equal(login.status(), 302, 'ローカル環境で DEV_LOGIN=1 を設定してください');
+  if (name === 'GM') {
+    const login = await ctx.request.get('/api/auth/dev-login?name=GM' + Date.now().toString(36), { maxRedirects: 0 });
+    assert.equal(login.status(), 302, 'ローカル環境で DEV_LOGIN=1 を設定してください');
+  }
   page[name] = await watched(await ctx.newPage(), name);
 }
 
@@ -154,13 +156,19 @@ async function play(id) {
     { id: 'talk', name: '議論', kind: 'free', body: '話す', advance: 'gm', next: { type: 'end' }, discord: { voice: 'main', mute: 'keep' } },
   ];
   await api('GM', 'PUT', path, sc);
-  await api('GM', 'POST', path + '/visibility', { visibility: 'public' });
   const { code } = await api('GM', 'POST', '/rooms', { scenarioId: id, mode: 'gm', call: 'site' });
 
   await Promise.all(NAMES.map(async (n) => {
     const p = page[n];
     await p.goto('/r/' + code);
-    if (n !== 'GM') await p.getByRole('button', { name: '入室する' }).click();
+    if (n !== 'GM') {
+      await p.locator('button.seat').filter({ has: p.getByText(n, { exact: true }) }).click();
+      await p.locator('.lobby').waitFor();
+      const { view } = await api(n, 'GET', `/rooms/${code}/state?v=-1&fx=-1`);
+      assert.equal(view.me.charId, n, '選んだ役で入室できません');
+    }
+    assert.equal(await p.getByRole('dialog').count(), 0);
+    await p.locator('.hud-layer').getByText('通話に入る', { exact: true }).click();
     await p.getByRole('dialog').getByRole('button', { name: '通話に入る' }).click();
     await p.locator('.hud-layer').getByText('マイク：オン').waitFor();
   }));
@@ -168,7 +176,7 @@ async function play(id) {
 
   const view = async () => (await api('GM', 'GET', `/rooms/${code}/state?v=-1&fx=-1`)).view;
   const { members } = await view();
-  for (const c of ['A', 'B', 'C']) await api('GM', 'POST', `/rooms/${code}/act`, { a: { t: 'gm.assign', member: members.find((m) => m.name.startsWith(c)).id, charId: c } });
+  assert.deepEqual(members.filter((m) => m.role === 'player').map((m) => m.charId).sort(), ['A', 'B', 'C']);
   await page.GM.getByRole('button', { name: /ゲームを始める/ }).first().click();
   await page.A.locator('.loc-label', { hasText: '居間' }).waitFor();
   await hears('場所ごと（GMの画面は居間）', { GM: 'A', A: 'GM', B: 'C', C: 'B' });
@@ -223,6 +231,7 @@ async function play(id) {
   const old = page.C;
   page.C = await watched(await old.context().newPage(), 'C');
   await page.C.goto('/r/' + code);
+  await page.C.locator('.hud-layer').getByText('通話に入る', { exact: true }).click();
   await page.C.getByRole('dialog').getByRole('button', { name: '通話に入る' }).click();
   await old.getByText(/別の画面で通話に入った/).waitFor();
   await hears('Cが別の画面で入り直す', { GM: 'ABC', A: 'GMBC', B: 'GMAC', C: 'GMAB' });
@@ -234,15 +243,19 @@ async function play(id) {
 
   // 読み込み直しても、また入ればつながる
   await page.B.reload();
+  await page.B.locator('.hud-layer').getByText('通話に入る', { exact: true }).click();
   await page.B.getByRole('dialog').getByRole('button', { name: '通話に入る' }).click();
   await hears('Bが読み込み直す', { GM: 'AB', A: 'GMB', B: 'GMA' });
 
-  await gm('Discordで話す');
-  await page.A.getByText(/通話はDiscordに切り替わりました/).waitFor();
-  await hears('Discordに切り替え', { GM: '', A: '', B: '' });
-  await gm('このサイトで話す');
-  await Promise.all(['GM', 'A', 'B'].map((n) => page[n].getByRole('dialog').getByRole('button', { name: '通話に入る' }).click()));
-  await hears('このサイトに戻す', { GM: 'AB', A: 'GMB', B: 'GMA' });
+  // 自分だけ通話を退出・再参加しても他の2人はつながったまま。
+  await page.A.locator('.hud-layer').getByText('設定', { exact: true }).click();
+  await box.getByRole('button', { name: '通話から抜ける' }).click();
+  await hears('Aが通話だけを退出', { GM: 'B', A: '', B: 'GM' });
+  await box.getByRole('button', { name: '通話に入る' }).click();
+  await hears('Aが通話に戻る', { GM: 'AB', A: 'GMB', B: 'GMA' });
+  await page.A.keyboard.press('Escape');
+
+  assert.equal(await page.GM.getByRole('button', { name: 'Discordで話す' }).count(), 0);
 }
 
 try {

@@ -1,4 +1,4 @@
-// サーバーAPIの呼び出し（ログインはDiscordのセッションCookie）
+// ブラウザ利用とDiscordログインのどちらも、同一サイトのCookieで識別する。
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -29,8 +29,7 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
   }
   if (!res.ok) {
     const j = json as { error?: string; code?: string };
-    if (res.status === 401 && j?.code === 'login') location.href = `/api/auth/login?return=${encodeURIComponent(location.pathname + location.search)}`;
-    // 部屋に入り直してもらう（入口の画面に戻る）
+    // 編集中のデータを失わないよう、部屋の参加期限が切れたときだけ入口へ戻す。
     if (res.status === 401 && j?.code === 'entry') location.reload();
     throw new ApiError(res.status, j?.error ?? `エラー（${res.status}）`, json, j?.code);
   }
@@ -41,7 +40,7 @@ export interface MeUser {
   id: string;
   name: string;
   avatar?: string;
-  /** Discordでログインせず、部屋に入っただけの人 */
+  /** ブラウザからのゲスト参加（部屋で遊ぶ目的のみ） */
   guest?: boolean;
 }
 

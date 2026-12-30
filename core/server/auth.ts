@@ -1,17 +1,18 @@
-// Discordアカウントでのログイン（OAuth2）とセッション
+// Discordの作者アカウントと、遊ぶためのブラウザセッション
 import { apiBase, inviteUrlFor } from './config';
 import type { Ctx, Env } from './env';
 import { b64url, b64urlDecode, enc, hmac, HttpError, isLocalhost, json, parseCookies, randomHex, safeEqual, secretOf, serializeCookie, textOf } from './util';
 
 export interface User {
-  id: string; // DiscordのユーザーID
+  id: string; // DiscordのユーザーID、またはブラウザ用のランダムなID
   name: string;
   avatar?: string;
-  /** Discordでログインせず、IDを入れた／一覧から選んだだけの人（部屋で遊ぶことだけできる） */
+  /** ブラウザ専用の参加者・主催者。作品編集・管理の権限はない。 */
   guest?: boolean;
 }
 
 const SESSION = 'nz_session';
+const PLAY_SESSION = 'sc_play';
 const OAUTH = 'nz_oauth';
 const SESSION_DAYS = 30;
 
@@ -25,8 +26,7 @@ export async function makeSession(env: Env, user: User): Promise<string> {
   return `${payload}.${sig}`;
 }
 
-export async function getUser(ctx: Ctx): Promise<User | null> {
-  const raw = parseCookies(ctx.request.headers.get('cookie'))[SESSION];
+async function readSession(ctx: Ctx, raw?: string): Promise<User | null> {
   if (!raw || !ctx.env.APP_SECRET) return null;
   const [payload, sig] = raw.split('.');
   if (!payload || !sig) return null;
@@ -41,24 +41,42 @@ export async function getUser(ctx: Ctx): Promise<User | null> {
   }
 }
 
-/** Discordでログインした人だけ（シナリオの作成・編集、部屋づくり、管理） */
+export function isBrowserGuest(user: User | null): boolean {
+  return user?.guest === true && user.id.startsWith('web-');
+}
+
+// 作者としてログインしても、その前に遊んだ席のCookieを上書きしない。
+export async function getUser(ctx: Ctx): Promise<User | null> {
+  const cookies = parseCookies(ctx.request.headers.get('cookie'));
+  const author = await readSession(ctx, cookies[SESSION]);
+  if (author && !author.guest) return author;
+  const player = await readSession(ctx, cookies[PLAY_SESSION]);
+  return isBrowserGuest(player) ? player : author;
+}
+
+export function newBrowserGuest(): User {
+  return { id: 'web-' + randomHex(20), name: '参加者', guest: true };
+}
+
+/** Discordでログインした人だけ（シナリオの作成・編集、管理） */
 export async function requireUser(ctx: Ctx): Promise<User> {
   const u = await getUser(ctx);
   if (!u || u.guest) throw new HttpError(401, 'Discordでログインしてください', 'login');
   return u;
 }
 
-/** 部屋で遊ぶ人（IDを入れただけの人も含む） */
+/** 部屋で遊ぶ人（ブラウザ参加者を含む） */
 export async function requirePlayer(ctx: Ctx): Promise<User> {
   const u = await getUser(ctx);
   if (!u) throw new HttpError(401, '部屋に入り直してください', 'entry');
   return u;
 }
 
-/** この人として入った状態にする（Cookieを渡す） */
-export async function loginAs(ctx: Ctx, user: User, body: unknown): Promise<Response> {
+/** ブラウザ用には参加専用の署名済みCookieだけを発行する。 */
+export async function playSession(ctx: Ctx, user: User, body: unknown): Promise<Response> {
+  if (!isBrowserGuest(user)) throw new HttpError(403, 'この参加方法は利用できません');
   const session = await makeSession(ctx.env, user);
-  return json(body, 200, { 'set-cookie': serializeCookie(SESSION, session, { maxAge: SESSION_DAYS * 86400, secure: secure(ctx.request) }) });
+  return json(body, 200, { 'set-cookie': serializeCookie(PLAY_SESSION, session, { maxAge: SESSION_DAYS * 86400, secure: secure(ctx.request) }) });
 }
 
 export function avatarUrl(id: string, avatar?: string | null) {

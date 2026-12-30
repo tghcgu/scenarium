@@ -35,15 +35,15 @@ export function speakable(view: PlayView) {
 }
 
 export function pressCall(view: PlayView) {
-  if (!call.active) return void call.join();
+  if (!call.active) return call.requestJoin();
   if (view.call?.muted) return toast('進行役がミュートにしています');
   call.toggleMic();
 }
 
-/** 部屋に入った時に1回だけ聞く（ブラウザは、押されるまで声を出せないため） */
+/** 通話に参加する時だけ、マイクと接続方法を確認する */
 export function CallPrompt({ view }: { view: PlayView }) {
   useCall();
-  if (call.asked || call.state !== 'off' || !view.call || view.room.status === 'ended') return null;
+  if (!call.confirming || call.state !== 'off' || !view.call) return null;
   return (
     <Modal open onClose={() => call.skip()} title="通話" size="sm" footer={<>
       <button className="btn" onClick={() => call.skip()}>あとで</button>
@@ -147,17 +147,13 @@ export function CallSettings({ view }: { view: PlayView }) {
 
 /** 通話をどこでするか */
 export function CallPlace({ view, act }: Controls) {
-  const change = async (op: 'site' | 'discord') => {
-    if (op === 'discord' && !confirm('このサイトの通話を終えて、Discordで話すようにします。よろしいですか？')) return;
-    const r = await act({ t: 'gm.call', op });
+  // 既存のDiscord通話卓の主催者にもブラウザ通話への移行手段を残す。
+  if (view.call) return null;
+  const change = async () => {
+    const r = await act({ t: 'gm.call', op: 'site' });
     if (r.ok) toast(String(r.data), 'success');
   };
-  return (
-    <div className="row mb" role="group" aria-label="通話する所">
-      <button className={cx('btn btn-sm', view.call && 'btn-on')} aria-pressed={!!view.call} onClick={() => view.call || void change('site')}>このサイトで話す</button>
-      <button className={cx('btn btn-sm', !view.call && 'btn-on')} aria-pressed={!view.call} onClick={() => view.call && void change('discord')}>Discordで話す</button>
-    </div>
-  );
+  return <button className="btn btn-sm mb" onClick={() => void change()}>ブラウザ通話に切り替える</button>;
 }
 
 /** 進行役：誰がどこで話しているかを見て、集めたり分けたりする */

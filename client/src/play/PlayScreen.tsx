@@ -257,7 +257,6 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
   );
   const modals = (
     <>
-      <CallPrompt view={view} />
       {panel && (
         <Modal open onClose={() => setPanel(null)} title={PANEL_TITLE[panel]} size={panel === 'settings' ? 'sm' : 'md'}>
           <div className="panel-modal">
@@ -270,6 +269,7 @@ export function PlayScreen({ room }: { room: RoomHandle }) {
       )}
       {item && <ItemModal item={item} view={view} act={act} onClose={() => setOpenItem(null)} />}
       {popup && !item && <PopupModal key={popup.id} popup={popup} view={view} act={act} onClose={() => dismissPopup(popup.id)} />}
+      <CallPrompt view={view} />
       {status === 'disconnected' && <div className="connection-bar">接続が切れました。再接続しています…</div>}
     </>
   );

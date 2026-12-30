@@ -34,6 +34,8 @@ export interface Member {
   name: string;
   avatar?: string;
   discordId?: string;
+  /** プレイ専用のブラウザ。Discordには送らない。 */
+  browserId?: string;
   role: Role;
   charId?: string;
   host: boolean;
@@ -523,7 +525,7 @@ export class Room {
   /** 準備完了・投票の対象になる人（キャラが決まった人がいればその人たち、まだなら全員） */
   activePlayers() {
     // 接続が切れている人は待たない（GMレスで止まらないように）。接続状況が分からない時は全員
-    const ps = this.players().filter((m) => !this.online.size || !m.discordId || this.online.has(m.id));
+    const ps = this.players().filter((m) => !this.online.size || (!m.discordId && !m.browserId) || this.online.has(m.id));
     if (!this.hasPlayableChars()) return ps;
     const withChar = ps.filter((m) => m.charId);
     return withChar.length ? withChar : ps;
@@ -720,13 +722,14 @@ export class Room {
   // -------------------------------------------------------------------
   // 参加者
   // -------------------------------------------------------------------
-  addMember(input: { name: string; role: Role; avatar?: string; discordId?: string; host?: boolean; virtual?: boolean; charId?: string }): Member {
+  addMember(input: { name: string; role: Role; avatar?: string; discordId?: string; browserId?: string; host?: boolean; virtual?: boolean; charId?: string }): Member {
     const m: Member = {
       id: randomId(5),
       token: randomToken(),
       name: cleanName(input.name),
       avatar: input.avatar,
       discordId: input.discordId,
+      browserId: input.browserId,
       role: input.role,
       host: !!input.host,
       ready: false,
@@ -766,12 +769,16 @@ export class Room {
   // -------------------------------------------------------------------
   /** ロビーにそろっているプレイヤーの数（接続している人。テストプレイの仮の参加者も数える） */
   presentPlayers() {
-    return this.players().filter((m) => m.virtual || !m.discordId || !this.online.size || this.online.has(m.id)).length;
+    return this.players().filter((m) => m.virtual || (!m.discordId && !m.browserId) || !this.online.size || this.online.has(m.id)).length;
   }
 
   start(by: Member, force = false) {
     if (!this.canControl(by) && !(this.d.mode === 'gmless' && by.role === 'player')) throw new GameError('ゲームを開始できるのはGMだけです');
     if (this.d.status !== 'lobby') throw new GameError('すでに始まっています');
+    if (this.d.mode === 'gmless' && this.d.call && this.hasPlayableChars()
+      && this.players().some(m => !m.charId && (m.host || this.isOnline(m.id)))) {
+      throw new GameError('全員がキャラクターを選ぶまでお待ちください');
+    }
     const n = this.presentPlayers();
     const min = this.sc.meta.playersMin;
     // GMレスはそろうまで始められない。GMありはGMが確認すれば始められる
@@ -890,6 +897,7 @@ export class Room {
     this.d.groupBgm = undefined;
     this.log(`▶ ${ph.name}`);
     this.hooks.discord(this, { type: 'phase', phase: ph });
+    if (!this.d.discord && ph.discord?.message) this.hooks.fx(this, 'all', { kind: 'popup', title: ph.name, text: this.renderText(ph.discord.message) });
     if (ph.seId) this.playSe(ph.seId, 'all');
     if (this.d.chapter && ph.chapterTitle?.voiceRef) this.playSe(ph.chapterTitle.voiceRef, 'all');
     if (this.d.chapter && ph.chapterTitle) {
@@ -1048,6 +1056,7 @@ export class Room {
         return !active || (active.state.closed && active.state.result !== undefined);
       }
       case 'charSelect': {
+        if (!this.hasPlayableChars()) return true;
         const ps = this.players();
         return ps.length > 0 && ps.every((p) => p.charId);
       }
@@ -1658,6 +1667,7 @@ export class Room {
 
   gmAssign(by: Member, memberId: string, charId: string | null) {
     if (!this.canControl(by)) throw new GameError('GMだけが操作できます');
+    if (!this.isGm(by) && !this.canChooseCharacterNow()) throw new GameError('今は配役を変更できません');
     const m = this.member(memberId);
     if (!m) throw new GameError('参加者が見つかりません');
     if (charId) {
@@ -1675,6 +1685,7 @@ export class Room {
 
   randomAssign(by: Member) {
     if (!this.canControl(by)) throw new GameError('GMだけが操作できます');
+    if (!this.isGm(by) && !this.canChooseCharacterNow()) throw new GameError('今は配役を変更できません');
     const chars = this.sc.characters.filter((c) => c.playable).map((c) => c.id);
     const ps = this.players();
     for (let i = chars.length - 1; i > 0; i--) {
@@ -2499,7 +2510,11 @@ export class Room {
       case 'discord':
         if (a.voice && a.voice !== 'keep') this.hooks.discord(this, { type: 'voice', mode: a.voice });
         if (a.mute && a.mute !== 'keep') this.hooks.discord(this, { type: 'mute', on: a.mute === 'all' });
-        if (a.message) this.hooks.discord(this, { type: 'message', text: this.renderText(a.message) });
+        if (a.message) {
+          const text = this.renderText(a.message);
+          if (!this.d.discord) this.hooks.fx(this, 'all', { kind: 'popup', title: 'お知らせ', text });
+          this.hooks.discord(this, { type: 'message', text });
+        }
         return;
       case 'handout':
         this.giveHandout(a.handout, a.to ?? 'owner', ctx, true);
@@ -2552,7 +2567,7 @@ export class Room {
     const cur = hos[hoId];
     hos[hoId] = targets === 'all' || cur === 'all' ? 'all' : [...new Set([...(cur ?? []), ...targets])];
     this.log(`HO「${ho.name}」を配りました（${targets === 'all' ? '全員' : targets.map((c) => this.charName(c)).join('、')}）`, { gmOnly: true });
-    if (!notify) return;
+    if (!notify || (targets !== 'all' && this.canChooseCharacterNow())) return;
     if (targets === 'all') this.hooks.fx(this, 'all', { kind: 'popup', title: `HO「${ho.name}」`, text: this.renderText(ho.text) });
     else
       for (const c of targets) {

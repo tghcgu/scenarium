@@ -117,7 +117,16 @@ export function HudLayer({
   if (view.call && !view.hud.some((el) => el.sys === 'voice')) els.push(voiceButton(view.hud));
   const help = els.find(el => el.sys === 'tutorial' && el.id === tutorial);
   const deck = useDeck(els,act,true);
-  const box = (el: { x: number; y: number; w: number; h: number }) => ({ position: 'absolute' as const, left: `${el.x}%`, top: `${el.y}%`, width: `${el.w}%`, height: `${el.h}%` });
+  const box = (el: ElementV) => {
+    const size = { position: 'absolute' as const, top: `${el.y}%`, width: `${el.w}%`, height: `${el.h}%` };
+    // 通話の表示が切れる小画面では、ほかのボタンがない範囲で左側に広げる。
+    if (view.call && el.sys === 'voice' && !el.image) {
+      const right = el.x + el.w;
+      const left = Math.max(0, ...els.filter(b => b !== el && b.x < el.x && b.y < el.y + el.h && b.y + b.h > el.y).map(b => b.x + b.w));
+      return { ...size, right: `${100 - right}%`, minWidth: `min(92px, ${Math.max(0, right - left - 1)}%)` };
+    }
+    return { ...size, left: `${el.x}%` };
+  };
   return (
     <div className="layer hud-layer">
       {els.map((el) => (

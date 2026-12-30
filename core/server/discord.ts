@@ -100,14 +100,14 @@ export function panelPayload(room: Room, origin: string) {
           .filter(Boolean)
           .join('\n'),
         fields,
-        footer: { text: `部屋コード ${room.d.code}・「参加する」を押してからリンクを開き、Discordでログインしてください` },
+        footer: { text: room.d.allowGuests ? `部屋コード ${room.d.code}・「ブラウザで開く」から参加できます` : `部屋コード ${room.d.code}・「参加する」を押してからリンクを開き、Discordでログインしてください` },
       },
     ],
     components: [
       {
         type: 1,
         components: [
-          { type: 2, style: 1, label: '参加する', emoji: { name: '🎭' }, custom_id: `nz:join:${room.d.code}`, disabled: ended },
+          ...(room.d.allowGuests ? [] : [{ type: 2, style: 1, label: '参加する', emoji: { name: '🎭' }, custom_id: `nz:join:${room.d.code}`, disabled: ended }]),
           { type: 2, style: 2, label: '観戦する', emoji: { name: '👀' }, custom_id: `nz:watch:${room.d.code}`, disabled: ended },
           { type: 2, style: 5, label: 'ブラウザで開く', url: roomLink(origin, room) },
         ],

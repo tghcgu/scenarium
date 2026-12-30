@@ -290,6 +290,8 @@ function Lobby({ view, act, inviteUrl }: { view: PlayView; act: Act; inviteUrl: 
   const [setup, setSetup] = useState(false);
   // 接続しているプレイヤー（テストプレイの仮の参加者も数える）
   const players = view.members.filter((m) => m.role === 'player' && (m.virtual || m.online));
+  const selecting = r.mode === 'gmless' && !!view.call && view.characters.some(c => c.playable)
+    && view.members.some(m => m.role === 'player' && !m.charId && (m.host || m.online));
   const enough = players.length >= r.playersMin;
   const isGm = view.me.role === 'gm';
   const start = () => {
@@ -299,7 +301,7 @@ function Lobby({ view, act, inviteUrl }: { view: PlayView; act: Act; inviteUrl: 
   return (
     <div className={cx('lobby', `lobby-${r.lobbyPosition ?? 'center'}`)}>
       <TitleMark room={r} lobby />
-      {r.description && <div className="lobby-sub">{r.description.length > 160 ? `${r.description.slice(0, 160)}…` : r.description}</div>}
+      {r.description && <div className="lobby-sub lobby-description">{r.description.length > 160 ? `${r.description.slice(0, 160)}…` : r.description}</div>}
       <div className="lobby-members">
         {view.members
           .filter((m) => !m.virtual)
@@ -307,7 +309,7 @@ function Lobby({ view, act, inviteUrl }: { view: PlayView; act: Act; inviteUrl: 
             <span key={m.id} className="lobby-member">
               <span className={cx('dot', m.online && 'dot-on')} />
               {m.name}
-              {m.role === 'gm' ? '（GM）' : m.role === 'spectator' ? '（観戦）' : m.charId ? `（${charOf(view, m.charId)?.name}）` : ''}
+              {m.role === 'gm' ? '（GM）' : m.role === 'spectator' ? '（観戦）' : m.charId && charOf(view, m.charId)?.name !== m.name ? `（${charOf(view, m.charId)?.name}）` : ''}
             </span>
           ))}
       </div>
@@ -319,24 +321,27 @@ function Lobby({ view, act, inviteUrl }: { view: PlayView; act: Act; inviteUrl: 
             </div>
           )}
           <div className="row" style={{ justifyContent: 'center' }}>
-            {!r.test && <button className="btn" onClick={async () => (await copyText(inviteUrl)) && toast('招待URLをコピーしました。Discordに貼りましょう', 'success')}>
+            {!r.test && <button className="btn" onClick={async () => (await copyText(inviteUrl)) && toast('招待URLをコピーしました', 'success')}>
               招待URLをコピー
             </button>}
-            {!r.test && r.mode === 'gmless' && view.me.control && (
+            {!r.test && r.mode === 'gmless' && view.me.control && (r.discord?.botReady || !view.call) && (
               <button className="btn" onClick={() => setSetup(true)}>
                 部屋の設定
               </button>
             )}
-            <button className="btn btn-primary" disabled={!enough && !isGm} onClick={start} title={enough ? undefined : `あと${r.playersMin - players.length}人そろうと始められます`}>
+            <button className="btn btn-primary" disabled={selecting || (!enough && !isGm)} onClick={start} title={selecting ? 'キャラクターを選択中です' : enough ? undefined : `あと${r.playersMin - players.length}人そろうと始められます`}>
               ▶ ゲームを始める
             </button>
           </div>
           {r.mode === 'gmless' && (
-            <div className="lobby-sub">{enough ? '全員そろったら、誰かが「ゲームを始める」を押してください' : `あと${r.playersMin - players.length}人そろうと始められます`}</div>
+            <div className="lobby-sub">{selecting ? '全員がキャラクターを選ぶのを待っています' : enough ? '全員そろったら、誰かが「ゲームを始める」を押してください' : `あと${r.playersMin - players.length}人そろうと始められます`}</div>
           )}
         </>
       ) : (
         <div className="lobby-sub">GMがゲームを始めるのを待っています…</div>
+      )}
+      {selecting && !view.me.charId && view.me.role === 'player' && (
+        <button className="btn" onClick={() => location.reload()}>キャラクターを選ぶ</button>
       )}
       <ProgramButtons programs={r.programs} place="title" />
       {setup && (

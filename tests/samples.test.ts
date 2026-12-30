@@ -50,14 +50,14 @@ test('空の本番で最初に一覧を開くと、サンプルの素材をま�
 
 // 実際に各参加者へ届く操作を選ぶ。台本の強制スキップとGMレス卓へのGM追加はしない。
 for (const dir of readdirSync('samples')) {
-  for (const mode of ['gm','gmless'] as const) test(dir+' を最後まで進める '+mode, t => {
+  for (const mode of ['gm','gmless'] as const) for (const browser of [false, true]) test(dir+' を最後まで進める '+mode+(browser?'（入室時に配役）':''), t => {
     t.mock.timers.enable({apis:['Date'],now:100000});
     const source = JSON.parse(readFileSync('samples/'+dir+'/scenario.json','utf8'));
     const result = validateScenario(source);
     assert.ok(result.ok,dir+': '+JSON.stringify(result.ok?[]:result.errors));
     const sc = result.scenario;
     review(sc);
-    const room = new Room(createRoomData(sc,{code:'TEST',mode}),{
+    const room = new Room(createRoomData(sc,{code:'TEST',mode,call:browser}),{
       changed(){},discord(){},fx(){},mediaUrl(_,ref){return ref ?? undefined;},
     });
     const gm = mode==='gm' ? room.addMember({role:'gm',name:'進行役'}) : undefined;
@@ -65,6 +65,7 @@ for (const dir of readdirSync('samples')) {
     const players = Array.from({length:sc.meta.playersMax},(_,i) =>
       room.addMember({role:'player',name:'参加者'+i,host:!gm && i===0}));
     const members = gm ? [...players,gm] : players;
+    if (browser && cast.length) players.forEach((m, i) => room.chooseChar(m, cast[i].id));
     room.start(gm ?? players[0]);
     for (let step=0; step<500 && room.d.status==='playing'; step++) {
       const ph = room.phase()!;

@@ -1,0 +1,36 @@
+.room-entry .join-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.room-entry .join-cover {
+  display: block;
+  width: 100%;
+  object-fit: cover;
+}
+.room-entry h1 {
+  margin: 4px 0 18px;
+  font-family: var(--font-mincho);
+  font-size: 24px;
+}
+.room-entry h2 {
+  margin-bottom: 10px;
+  font-size: 15px;
+}
+.room-entry .seat {
+  border-inline-start-width: 3px;
+}
+.room-entry .avatar {
+  width: 40px;
+  height: 40px;
+  object-position: center top;
+  font-size: 18px;
+  font-family: var(--font-mincho);
+}
+.room-entry .seat:enabled .small {
+  color: var(--accent-2);
+}
+.room-entry .seat:disabled {
+  cursor: not-allowed;
+  color: var(--muted);
+  background: var(--bg2);
+}

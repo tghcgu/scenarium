@@ -6,14 +6,14 @@ import { RoomPage } from './play/RoomPage';
 import { ToastHost } from './ui/Toasts';
 import { lazy, Suspense } from 'react';
 import { WatchPage } from './play/RoomPage';
-import { Welcome } from './pages/Welcome';
 
+const About = lazy(() => import('./pages/About'));
 const Guide = lazy(() => import('./pages/Guide'));
 const SoloPage = lazy(() => import('./play/SoloPage'));
 
 export function App() {
   const parts = location.pathname.split('/').filter(Boolean);
-  if (parts[0] === 'about') return <Welcome/>;
+  if (parts[0] === 'about') return <Suspense fallback={null}><About /></Suspense>;
   if (parts[0] === 'guide') return <Suspense fallback={<div className="empty">読み込み中…</div>}><Guide ai={parts[1] === 'ai'}/></Suspense>;
   if (parts[0] === 'solo' && parts[1])
     return <><Suspense fallback={<div className="empty">読み込み中…</div>}><SoloPage id={parts[1]} /></Suspense><ToastHost /></>;
